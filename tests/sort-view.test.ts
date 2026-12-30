@@ -457,10 +457,15 @@ describe('the view once the list is sorted', () => {
     expect(orders).toHaveLength(1);
   });
 
-  it('ignores rows that come when it is not waiting for them', () => {
-    const { rows, orders } = ready();
-    rows(5, ['mid']);
+  it('ignores stale or duplicate rows once ready, and re-orders newer patched rows without flashing loading', () => {
+    const { sort, rows, orders } = ready();
+    rows(1, ['mid']);
     expect(orders).toHaveLength(1);
+    rows(5, ['mid', 'cheap']);
+    expect(orders).toHaveLength(2);
+    expect(orders[1]).toMatchObject({ viewId: 5, revision: 1 });
+    sort.sync(database, settings);
+    expect(grid()?.hasAttribute('data-senkutools-sort-state')).toBe(false);
   });
 });
 

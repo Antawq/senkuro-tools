@@ -1,100 +1,58 @@
-import { getOperationName, makeOperation, type Client, type Exchange, type Operation, type OperationContext, type OperationResult } from '@urql/core';
+import { makeOperation, type Client, type Exchange, type Operation, type OperationContext } from '@urql/core';
 
 import { debugLogger } from '../shared/debug';
 import type { Transport } from '../shared/graphql';
+import type { ListScope } from '../shared/list-scope';
 import type { PageWindow } from '../shared/page-window';
 import { PRICE_VIEW_ATTRIBUTE, PRICE_VIEW_PROTOCOL, priceOrderSignal, priceRowsSignal, priceStateSignal, priceViewSignal } from '../shared/price-signal';
 import { GUARD_ATTRIBUTE, GUARD_READY, refreshRequestSignal, refreshResultSignal, type RefreshOutcome } from '../shared/refresh-signal';
-import type { ListScope } from '../shared/list-scope';
-import { inventoryExchange } from './inventory-exchange';
-import {
-  createListRecord,
-  familyIdOf,
-  isGridFamily,
-  isPickerFamily,
-  needsRefresh,
-  type Family,
-  type ListRecord,
-  type PageRequest,
-  type ReceivedCard,
-} from './list-families';
-import { REFRESH_POLICY, refreshFamilies, type RefreshEnv, type RefreshReport } from './list-refresh';
+import { listScopeOf, type Variables } from './list-families';
 import { crawlList } from './price-crawl';
 import { crawlDocumentOf } from './price-document';
 import { priceExchange } from './price-exchange';
 import type { ViewHost } from './price-view';
 import { createPriceViews, type PriceViews } from './price-views';
+import { createUserCardsCache, type UserCardsCache } from './user-cards-cache';
 
-const FORGE_OPERATION = 'forgeCards';
-const TRADE_OPERATIONS = ['acceptCardTrade', 'acceptCardOffer'];
-export const AUTO_REFRESH_MAX_PAGES = 25;
+const REDRIVE_POLICY = 'network-only';
+const REDRIVE_MARKER = Symbol('senkutools-redrive');
 const VIEWS_RESTARTED_BY_REFRESH: readonly ListScope[] = ['picker'];
+const CACHED_CRAWL_SCOPES: readonly ListScope[] = ['picker'];
 
-interface ForgeAnswer {
-  userId?: unknown;
-  addUserCards?: unknown;
-}
-
-function forgePlan(forged: ForgeAnswer | null | undefined, families: Family[]): Family[] {
-  if (!forged) return [];
-  const received = Array.isArray(forged.addUserCards) ? (forged.addUserCards as ReceivedCard[]) : [];
-  return families.filter((family) => family.filters.userId === forged.userId && needsRefresh(family, received));
-}
-
-const pageCounts = (record: ListRecord): string =>
-  record
-    .families()
-    .map((family) => family.pages.length)
-    .join('+');
-
-export function planRefresh(result: OperationResult, families: Family[]): Family[] {
-  const name = getOperationName(result.operation.query);
-  const data = result.data as Record<string, unknown> | null | undefined;
-  if (result.error || !data || !name) return [];
-  if (name === FORGE_OPERATION) return forgePlan(data[name] as ForgeAnswer | null | undefined, families);
-  const answer = data[name] as { success?: unknown } | null | undefined;
-  return TRADE_OPERATIONS.includes(name) && answer?.success === true ? families : [];
-}
+type MarkedContext = OperationContext & { [REDRIVE_MARKER]?: boolean };
 
 interface Guard {
   pageWindow: PageWindow;
-  debug: (...args: unknown[]) => void;
-  record: ListRecord;
-  silent: WeakSet<object>;
-  pendingFamilyIds: Set<string>;
-  sleep: (ms: number) => Promise<void>;
+  debug: (...details: unknown[]) => void;
+  sleep: (delayMs: number) => Promise<void>;
   queue: Promise<unknown>;
   client: Client | null;
+  siteClient: Client | null;
+  cache: UserCardsCache | null;
 }
 
 interface InventoryGuard {
   exchanges: Exchange[];
-  attach: (client: Client) => void;
+  attach: (client: Client, siteClient?: Client) => void;
 }
 
 const sleepIn =
   (pageWindow: PageWindow) =>
-  (ms: number): Promise<void> =>
-    ms > 0 ? new Promise<void>((resolve) => pageWindow.setTimeout(resolve, ms)) : Promise.resolve();
-
-function enqueueRefresh(guard: Guard, client: Client, families: Family[]): Promise<RefreshReport> {
-  const environment: RefreshEnv = {
-    client,
-    fetch: (input, init) => guard.pageWindow.fetch(input, init),
-    silent: guard.silent,
-    record: guard.record,
-    sleep: guard.sleep,
-  };
-  const report = guard.queue.then(() => refreshFamilies(environment, families));
-  guard.queue = report.then(
-    () => undefined,
-    () => undefined
-  );
-  return report;
-}
+  (delayMs: number): Promise<void> =>
+    delayMs > 0 ? new Promise<void>((resolve) => pageWindow.setTimeout(resolve, delayMs)) : Promise.resolve();
 
 const publish = (guard: Guard, eventName: string, detail: string) =>
   guard.pageWindow.document.dispatchEvent(new guard.pageWindow.CustomEvent(eventName, { detail }));
+
+function readSiteCache(guard: Guard, operation: Operation): unknown {
+  const siteClient = guard.siteClient;
+  if (!siteClient) return null;
+  try {
+    return siteClient.readQuery(operation.query, operation.variables, { requestPolicy: 'cache-only' })?.data ?? null;
+  } catch {
+    return null;
+  }
+}
 
 function crawlForView(guard: Guard, ...[operation, report, signal]: Parameters<ViewHost['crawl']>): ReturnType<ViewHost['crawl']> {
   const crawlDocument = crawlDocumentOf(operation.query);
@@ -103,21 +61,34 @@ function crawlForView(guard: Guard, ...[operation, report, signal]: Parameters<V
     guard.debug('price view cannot crawl', { hasDocument: crawlDocument !== null, hasUrl: typeof url === 'string' });
     return Promise.resolve(null);
   }
+  const variables: Variables = operation.variables ?? {};
+  const scope = listScopeOf(variables);
+  const canReuseCache = scope !== null && CACHED_CRAWL_SCOPES.includes(scope);
+  const cachedComplete = canReuseCache ? (guard.cache?.completeListOf(variables) ?? null) : null;
+  if (cachedComplete) {
+    guard.debug('price view reused cached picker list', { rows: cachedComplete.rows.length });
+    report(cachedComplete.rows.length, cachedComplete.rows.length);
+    return Promise.resolve({ ...cachedComplete, pageSize: crawlDocument.pageSize });
+  }
+  const route = guard.pageWindow.location.pathname;
+  const startedEpoch = guard.cache?.mutationEpoch() ?? 0;
   const transport: Transport = {
     fetch: (input, init) => guard.pageWindow.fetch(input, init),
     sleep: guard.sleep,
     random: Math.random,
     endpoint: url,
   };
-  const variables = (operation.variables ?? {}) as Record<string, unknown>;
-  return crawlList({ text: crawlDocument.text, variables, transport, signal, onProgress: report }).then((crawled) => ({
-    ...crawled,
-    pageSize: crawlDocument.pageSize,
-  }));
+  return crawlList({ text: crawlDocument.text, variables, transport, signal, onProgress: report }).then((crawled) => {
+    if (canReuseCache && !signal.aborted && guard.cache?.mutationEpoch() === startedEpoch) {
+      guard.cache.storeCompleteList(variables, route, crawled);
+    }
+    return { ...crawled, pageSize: crawlDocument.pageSize };
+  });
 }
 
 function redriveList(guard: Guard, operation: Operation): void {
-  guard.client?.reexecuteOperation(makeOperation(operation.kind, operation, { ...operation.context, requestPolicy: REFRESH_POLICY }));
+  const context: MarkedContext = { ...operation.context, requestPolicy: REDRIVE_POLICY, [REDRIVE_MARKER]: true };
+  guard.client?.reexecuteOperation(makeOperation(operation.kind, operation, context));
 }
 
 const createGuardViews = (guard: Guard): PriceViews =>
@@ -130,45 +101,27 @@ const createGuardViews = (guard: Guard): PriceViews =>
     debug: guard.debug,
   });
 
-function handleMutation(guard: Guard, result: OperationResult): void {
-  const plan = planRefresh(result, guard.record.families());
-  const client = guard.client;
-  guard.debug('inventory change', { recorded: pageCounts(guard.record), refreshing: plan.length });
-  if (!client || plan.length === 0) return;
-  enqueueRefresh(guard, client, plan).then(
-    (report) => guard.debug('lists refreshed', report),
+function enqueueRefresh(guard: Guard, run: () => Promise<RefreshOutcome>): Promise<RefreshOutcome> {
+  const outcome = guard.queue.then(run);
+  guard.queue = outcome.then(
+    () => undefined,
     () => undefined
   );
+  return outcome;
 }
 
-function familiesOf(guard: Guard, scope: ListScope): Family[] {
+function refreshOnRequest(guard: Guard, cache: UserCardsCache, priceViews: PriceViews, scope: ListScope): Promise<RefreshOutcome> {
+  if (!guard.client) return Promise.resolve('nothing');
   const route = guard.pageWindow.location.pathname;
-  const isInScope = scope === 'grid' ? isGridFamily : isPickerFamily;
-  return guard.record.families().filter((family) => isInScope(family) && family.route === route);
-}
-
-async function refreshOnRequest(guard: Guard, priceViews: PriceViews, scope: ListScope): Promise<RefreshOutcome> {
-  if (VIEWS_RESTARTED_BY_REFRESH.includes(scope)) priceViews.restart(scope);
-  const client = guard.client;
-  const families = client ? familiesOf(guard, scope) : [];
-  if (!client || families.length === 0) return 'nothing';
-  const report = await enqueueRefresh(guard, client, families);
-  guard.debug('lists refreshed on request', { scope, ...report });
-  return report.failed ? 'failed' : 'done';
-}
-
-function refreshOnCacheHit(guard: Guard, page: PageRequest): void {
-  const client = guard.client;
-  const id = familyIdOf(page.variables);
-  const family = guard.record.families().find((known) => known.id === id);
-  if (!client || !family || family.pages.length > AUTO_REFRESH_MAX_PAGES || guard.pendingFamilyIds.has(id)) return;
-  guard.pendingFamilyIds.add(id);
-  void enqueueRefresh(guard, client, [family])
-    .then(
-      (report) => guard.debug('list refreshed after a cache hit', { pages: family.pages.length, ...report }),
-      () => undefined
-    )
-    .finally(() => guard.pendingFamilyIds.delete(id));
+  if (!cache.hasScope(scope, route)) {
+    if (VIEWS_RESTARTED_BY_REFRESH.includes(scope)) priceViews.restart(scope);
+    return Promise.resolve('nothing');
+  }
+  return enqueueRefresh(guard, () => {
+    const refreshPromise = cache.refreshScope(scope, route);
+    if (VIEWS_RESTARTED_BY_REFRESH.includes(scope)) priceViews.restart(scope);
+    return refreshPromise;
+  });
 }
 
 const publishRefreshResult = (guard: Guard, scope: ListScope, outcome: RefreshOutcome) =>
@@ -176,10 +129,10 @@ const publishRefreshResult = (guard: Guard, scope: ListScope, outcome: RefreshOu
     new guard.pageWindow.CustomEvent(refreshResultSignal.name, { detail: refreshResultSignal.encode({ scope, outcome }) })
   );
 
-function handleRefreshRequest(guard: Guard, priceViews: PriceViews, event: Event): void {
+function handleRefreshRequest(guard: Guard, cache: UserCardsCache, priceViews: PriceViews, event: Event): void {
   const scope = refreshRequestSignal.read(event)?.scope;
   if (!scope) return;
-  void refreshOnRequest(guard, priceViews, scope)
+  void refreshOnRequest(guard, cache, priceViews, scope)
     .catch((): RefreshOutcome => 'failed')
     .then((outcome) => publishRefreshResult(guard, scope, outcome));
 }
@@ -198,17 +151,9 @@ function handlePriceOrder(priceViews: PriceViews, event: Event): void {
   priceViews.receiveOrder(scope, order);
 }
 
-function recordPage(guard: Guard, page: PageRequest): boolean {
-  const id = familyIdOf(page.variables);
-  const isKnown = guard.record.families().some((family) => family.id === id);
-  guard.record.record(page, guard.pageWindow.location.pathname);
-  return isKnown;
-}
-
-const isSilent = (guard: Guard, context: OperationContext): boolean => typeof context.fetch === 'function' && guard.silent.has(context.fetch);
-
-function attach(guard: Guard, client: Client): void {
+function attach(guard: Guard, client: Client, siteClient?: Client): void {
   guard.client = client;
+  guard.siteClient = siteClient ?? null;
   const root = guard.pageWindow.document.documentElement;
   root.setAttribute(GUARD_ATTRIBUTE, GUARD_READY);
   root.setAttribute(PRICE_VIEW_ATTRIBUTE, String(PRICE_VIEW_PROTOCOL));
@@ -219,26 +164,28 @@ export function installInventoryGuard(pageWindow: PageWindow): InventoryGuard {
   const guard: Guard = {
     pageWindow,
     debug: debugLogger(pageWindow),
-    record: createListRecord(),
-    silent: new WeakSet<object>(),
-    pendingFamilyIds: new Set<string>(),
     sleep: sleepIn(pageWindow),
     queue: Promise.resolve(),
     client: null,
+    siteClient: null,
+    cache: null,
   };
+  const cache = createUserCardsCache({
+    fetch: (input, init) => pageWindow.fetch(input, init),
+    sleep: guard.sleep,
+    random: Math.random,
+    pathname: () => pageWindow.location.pathname,
+    readSiteCache: (operation) => readSiteCache(guard, operation),
+    isRedrive: (context) => (context as MarkedContext)[REDRIVE_MARKER] === true,
+    debug: guard.debug,
+  });
+  guard.cache = cache;
   const priceViews = createGuardViews(guard);
-  pageWindow.document.addEventListener(refreshRequestSignal.name, (event) => handleRefreshRequest(guard, priceViews, event));
+  pageWindow.document.addEventListener(refreshRequestSignal.name, (event) => handleRefreshRequest(guard, cache, priceViews, event));
   pageWindow.document.addEventListener(priceViewSignal.name, (event) => handlePriceSwitch(priceViews, event));
   pageWindow.document.addEventListener(priceOrderSignal.name, (event) => handlePriceOrder(priceViews, event));
-  const isGuardSilent = (context: OperationContext): boolean => isSilent(guard, context);
-  const exchanges = [
-    priceExchange(priceViews, isGuardSilent),
-    inventoryExchange({
-      isSilent: isGuardSilent,
-      record: (page) => recordPage(guard, page),
-      handleCacheHit: (page) => refreshOnCacheHit(guard, page),
-      handleMutation: (result) => handleMutation(guard, result),
-    }),
-  ];
-  return { exchanges, attach: (client) => attach(guard, client) };
+  return {
+    exchanges: [priceExchange(priceViews), cache.exchange],
+    attach: (client, siteClient) => attach(guard, client, siteClient),
+  };
 }

@@ -317,7 +317,8 @@ function handleViewState(state: SortState, event: Event): void {
 
 function handleViewRows(state: SortState, event: Event): void {
   const scopedRows = priceRowsSignal.read(event);
-  if (!scopedRows || scopedRows.scope !== state.scope || state.phase !== 'loading') return;
+  if (!scopedRows || scopedRows.scope !== state.scope || !isViewRunning(state)) return;
+  if (state.phase === 'ready' && state.rows !== null && scopedRows.viewId <= state.rows.viewId) return;
   state.eventCount += 1;
   state.rows = { viewId: scopedRows.viewId, slugs: scopedRows.slugs };
   state.revision = 0;

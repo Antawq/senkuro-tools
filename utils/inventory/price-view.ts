@@ -2,13 +2,15 @@ import { getOperationName, makeOperation, type Operation, type OperationResult }
 
 import type { ListScope } from '../shared/list-scope';
 import type { PriceOrder, PriceRows, PriceState, ViewSort } from '../shared/price-signal';
+import { isForgeSuccess, patchRowsAfterForge, patchRowsAfterLock, readForgeChange, readLockChange } from './inventory-patch';
 import { listScopeOf, type Variables } from './list-families';
-import { DEFAULT_CONNECTION_TYPE, DEFAULT_PAGE_INFO_TYPE, modifierOf, slugOf, type CrawledList, type Row } from './price-crawl';
+import { DEFAULT_CONNECTION_TYPE, DEFAULT_PAGE_INFO_TYPE, slugOf, type CrawledList, type Row } from './price-crawl';
 import { createPrivateCursor, hasPrivateCursor, readCursor, realVariablesOf, variableNamesOf, viewKeyOf } from './price-private';
 
 const LOCK_MUTATION = 'bulkUpdateUserCardLock';
+const FORGE_MUTATION = 'forgeCards';
 const ACCEPTING_MUTATIONS = ['acceptCardTrade', 'acceptCardOffer'];
-const REBUILDING_MUTATIONS = ['forgeCards', 'restoreForge', 'openCardPack', 'claimCardDrop'];
+const REBUILDING_MUTATIONS = ['restoreForge', 'openCardPack', 'bulkChooseCardPackOpen', 'claimCardDrop'];
 const FLAGGED_MUTATIONS = [...ACCEPTING_MUTATIONS, LOCK_MUTATION];
 
 export interface ViewList extends CrawledList {
@@ -79,12 +81,6 @@ interface View {
 
 type ServedView = View & { orders: Orders };
 
-interface LockInput {
-  userId?: unknown;
-  locked?: unknown;
-  cards?: { cardId?: unknown; modifier?: unknown }[];
-}
-
 const UNAVAILABLE: PriceState = { name: 'unavailable', loaded: 0, total: null };
 const FAILED: PriceState = { name: 'failed', loaded: 0, total: null };
 
@@ -103,16 +99,11 @@ function isSelection(order: number[], size: number): boolean {
 
 const directionOf = (variables: Variables): 'ASC' | 'DESC' => (variables.orderDirection === 'ASC' ? 'ASC' : 'DESC');
 
-const readLockInput = (result: OperationResult): LockInput | null => {
-  const input = (result.operation.variables as { input?: unknown } | undefined)?.input;
-  return input && typeof input === 'object' ? input : null;
-};
-
-function isSuccessful(result: OperationResult, name: string): boolean {
-  const data = result.data as Record<string, unknown> | null | undefined;
-  if (result.error || !data) return false;
-  const payload = data[name] as { success?: unknown } | null | undefined;
-  return FLAGGED_MUTATIONS.includes(name) ? payload?.success === true : Boolean(payload);
+function isSuccessful(mutationResult: OperationResult, name: string): boolean {
+  const answer = mutationResult.data as Record<string, unknown> | null | undefined;
+  if (mutationResult.error || !answer) return false;
+  const mutationAnswer = answer[name] as { success?: unknown } | null | undefined;
+  return FLAGGED_MUTATIONS.includes(name) ? mutationAnswer?.success === true : Boolean(mutationAnswer);
 }
 
 interface ViewState {
@@ -191,18 +182,6 @@ function invalidate(state: ViewState): void {
   state.host.debug('price view invalidated');
   begin(state, operation, state.view.crawled);
   if (wasServing) state.host.redrive(operation);
-}
-
-function patchLocks(view: View, input: LockInput): boolean {
-  const cards = input.cards;
-  if (input.userId !== view.userId || !Array.isArray(cards) || typeof input.locked !== 'boolean') return false;
-  let didPatch = false;
-  view.rows = view.rows.map((row) => {
-    if (!cards.some((card) => card.cardId === row.node.card?.id && modifierOf(card.modifier) === modifierOf(row.node.modifier))) return row;
-    didPatch = true;
-    return { ...row, node: { ...row.node, locked: input.locked } };
-  });
-  return didPatch;
 }
 
 const canFollowOtherUsers = (scope: ListScope): boolean => scope === 'picker';
@@ -309,17 +288,45 @@ function receiveOrder(state: ViewState, order: PriceOrder): void {
   if (state.current) state.host.redrive(state.current);
 }
 
-function handleLockMutation(state: ViewState, view: View, result: OperationResult): void {
+function handleLockMutation(state: ViewState, view: View, mutationResult: OperationResult): void {
   if (view.phase === 'crawling') return invalidate(state);
-  const input = readLockInput(result);
-  if (input && patchLocks(view, input) && isServing(state) && state.current) state.host.redrive(state.current);
+  const lock = readLockChange(mutationResult);
+  const patched = lock ? patchRowsAfterLock(view.rows, view.userId, lock) : null;
+  if (!patched) return;
+  view.rows = patched;
+  if (isServing(state) && state.current) state.host.redrive(state.current);
 }
 
-function handleViewMutation(state: ViewState, result: OperationResult): void {
-  const name = getOperationName(result.operation.query);
+function handleForgeMutation(state: ViewState, view: View, mutationResult: OperationResult): void {
+  if (!isForgeSuccess(mutationResult)) return;
+  const forged = readForgeChange(mutationResult);
+  if (forged && forged.userId !== view.userId) return;
+  if (view.phase === 'crawling' || !forged) return invalidate(state);
+  const patchOutcome = patchRowsAfterForge(view.rows, view.crawled, forged, { hasNextPage: false, isOrderFree: state.sort === 'price' });
+  if (patchOutcome.status === 'unchanged') return;
+  if (patchOutcome.status === 'evict') return invalidate(state);
+  view.rows = patchOutcome.rows;
+  if (!patchOutcome.didChangeMembership) {
+    if (isServing(state) && state.current) state.host.redrive(state.current);
+    return;
+  }
+  if (view.rows.length === 0) return fail(state, view, FAILED);
+  state.counters.lastId += 1;
+  view.id = state.counters.lastId;
+  view.revision = 0;
+  view.orders = null;
+  view.phase = 'sorting';
+  state.host.debug('price view patched after forge', { viewId: view.id, rows: view.rows.length });
+  state.host.publishRows({ viewId: view.id, slugs: view.rows.map(slugOf) });
+}
+
+function handleViewMutation(state: ViewState, mutationResult: OperationResult): void {
+  const name = getOperationName(mutationResult.operation.query);
   const view = state.view;
-  if (!state.isOn || !view || !name || !isSuccessful(result, name)) return;
-  if (name === LOCK_MUTATION) handleLockMutation(state, view, result);
+  if (!state.isOn || !view || !name) return;
+  if (name === FORGE_MUTATION) return handleForgeMutation(state, view, mutationResult);
+  if (!isSuccessful(mutationResult, name)) return;
+  if (name === LOCK_MUTATION) handleLockMutation(state, view, mutationResult);
   else if (ACCEPTING_MUTATIONS.includes(name) || REBUILDING_MUTATIONS.includes(name)) invalidate(state);
 }
 

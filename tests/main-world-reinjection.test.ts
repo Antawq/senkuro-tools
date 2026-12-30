@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { Window } from 'happy-dom';
 import { Client, gql, makeResult, type Exchange, type Operation } from '@urql/core';
-import { filter, fromArray, fromPromise, mergeMap, pipe } from 'wonka';
+import { filter, fromArray, mergeMap, pipe } from 'wonka';
 
 import { installInventoryGuard } from '../utils/inventory/inventory-guard';
 import type { Variables } from '../utils/inventory/list-families';
@@ -57,17 +57,19 @@ const swappedPage = (installs: SwapModules[]) => {
   const pageWindow = new Window({ url: 'https://senkuro.me/forge/split' });
   pageWindow.document.body.innerHTML = '<div id="app"></div>';
   const refreshes: Variables[] = [];
-  pageWindow.fetch = (() => Promise.resolve(new Response(JSON.stringify(page)))) as unknown as typeof pageWindow.fetch;
+  pageWindow.fetch = ((_input: RequestInfo | URL, init?: RequestInit) => {
+    const rawBody = typeof init?.body === 'string' ? init.body : '{}';
+    const parsed = JSON.parse(rawBody) as { variables?: Variables };
+    refreshes.push(parsed.variables ?? {});
+    return Promise.resolve(new Response(JSON.stringify(page)));
+  }) as unknown as typeof pageWindow.fetch;
   const site: Exchange = () => (operations$) =>
     pipe(
       operations$,
       filter((operation: Operation) => operation.kind !== 'teardown'),
       mergeMap((operation: Operation) => {
         if (operation.kind === 'mutation') return fromArray([makeResult(operation, { data: { acceptCardTrade: { success: true } } })]);
-        const sendFetch = operation.context.fetch;
-        if (typeof sendFetch !== 'function') return fromArray([makeResult(operation, { data: page.data })]);
-        refreshes.push(operation.variables as Variables);
-        return fromPromise(sendFetch(GRAPHQL, { method: 'POST', body: '{}' }).then(() => makeResult(operation, { data: page.data })));
+        return fromArray([makeResult(operation, { data: page.data })]);
       })
     );
   const clientRef = { __v_isRef: true, value: new Client({ url: GRAPHQL, exchanges: [site] }) as unknown };
@@ -86,6 +88,8 @@ const swappedPage = (installs: SwapModules[]) => {
 const refreshesAfterTrade = async (installs: SwapModules[]): Promise<number> => {
   const { pageWindow, refreshes, client } = swappedPage(installs);
   client.query(LIST, { userId: 'USER:1' }).subscribe(() => undefined);
+  await settle();
+  refreshes.length = 0;
   await client.mutation(ACCEPT, { id: 't1' }).toPromise();
   await settle();
   await pageWindow.happyDOM.close();

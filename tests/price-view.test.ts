@@ -493,12 +493,92 @@ describe('what the site does to the inventory meanwhile', () => {
       accepted('acceptCardOffer'),
       mutationOf('restoreForge', {}, { restoreForge: { userId: 'USER:1' } }),
       mutationOf('openCardPack', {}, { openCardPack: { cards: [] } }),
+      mutationOf('bulkChooseCardPackOpen', {}, { bulkChooseCardPackOpen: { cards: [] } }),
       mutationOf('claimCardDrop', {}, { claimCardDrop: { card: {} } }),
     ]) {
       const { view, crawls } = await served();
       view.handleMutation(mutation);
       expect(crawls).toHaveLength(2);
     }
+  });
+
+  it('patches rows in place after a forge with diff arrays, skips re-crawl, and emits updated rows without a loading flash', async () => {
+    const { view, crawls, rows, states, redrives } = await served();
+    const statesBefore = states.length;
+    view.handleMutation(
+      mutationOf(
+        'forgeCards',
+        { input: {} },
+        {
+          forgeCards: {
+            userId: 'USER:1',
+            removeUserCards: [{ cardId: 'id-a', modifier: 0 }],
+            updateUserCards: [{ cardId: 'id-b', modifier: 0, quantity: 2 }],
+            addUserCards: [{ modifier: 0, quantity: 1, locked: false, card: { id: 'id-n', slug: 'n', rank: 'A', animated: false, explicit: false } }],
+          },
+        }
+      )
+    );
+    expect(crawls).toHaveLength(1);
+    expect(states).toHaveLength(statesBefore);
+    expect(rows).toHaveLength(2);
+    expect(rows[1]?.slugs).toEqual(['n', 'b', 'c', 'd', 'e']);
+    expect(view.answer(listOperation(gridVariables()))).toBeNull();
+    view.receiveOrder({ viewId: rows[1]!.viewId, revision: 1, descending: [0, 1, 2, 3, 4], ascending: [4, 3, 2, 1, 0] });
+    expect(slugsOf(view.answer(listOperation(gridVariables())))).toEqual(['n', 'b']);
+    expect(redrives).toHaveLength(2);
+  });
+
+  it('redrives without re-sorting when a forge only changes quantities in place, and ignores another user forge', async () => {
+    const { view, crawls, rows, redrives } = await served();
+    view.handleMutation(mutationOf('forgeCards', { input: {} }, { forgeCards: { userId: 'USER:2', removeUserCards: [{ cardId: 'id-a', modifier: 0 }] } }));
+    expect(crawls).toHaveLength(1);
+    expect(redrives).toHaveLength(1);
+
+    view.handleMutation(
+      mutationOf('forgeCards', { input: {} }, { forgeCards: { userId: 'USER:1', updateUserCards: [{ cardId: 'id-c', modifier: 0, quantity: 5 }] } })
+    );
+    expect(crawls).toHaveLength(1);
+    expect(rows).toHaveLength(1);
+    expect(redrives).toHaveLength(2);
+    expect(view.answer(listOperation(gridVariables()))?.userCards.edges[0]?.node.quantity).toBe(5);
+  });
+
+  it('re-crawls when a forge cannot be placed in site sort order or has an unjudgeable color filter', async () => {
+    const withColor = await served(gridVariables({ color: { include: ['RED'] } }));
+    withColor.view.handleMutation(
+      mutationOf(
+        'forgeCards',
+        { input: {} },
+        {
+          forgeCards: {
+            userId: 'USER:1',
+            addUserCards: [{ modifier: 0, card: { id: 'id-z', slug: 'z', rank: 'B', animated: false, explicit: false } }],
+          },
+        }
+      )
+    );
+    expect(withColor.crawls).toHaveLength(2);
+
+    const rankSiteSort = rig();
+    rankSiteSort.view.watch(listOperation(gridVariables({ orderField: 'RANK' })));
+    rankSiteSort.view.start('site');
+    rankSiteSort.crawls[0]?.finish(listOf(SLUGS));
+    await settle();
+    rankSiteSort.view.receiveOrder({ viewId: rankSiteSort.rows[0]!.viewId, revision: 1, descending: [0, 1, 2, 3, 4], ascending: [0, 1, 2, 3, 4] });
+    rankSiteSort.view.handleMutation(
+      mutationOf(
+        'forgeCards',
+        { input: {} },
+        {
+          forgeCards: {
+            userId: 'USER:1',
+            addUserCards: [{ modifier: 0, card: { id: 'id-z', slug: 'z', rank: 'B', animated: false, explicit: false } }],
+          },
+        }
+      )
+    );
+    expect(rankSiteSort.crawls).toHaveLength(2);
   });
 
   it('does nothing when the action failed, was refused, or is not about the inventory', async () => {

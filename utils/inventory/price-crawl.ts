@@ -6,13 +6,28 @@ import { CRAWL_OPERATION } from './price-document';
 export const DEFAULT_CONNECTION_TYPE = 'UserCardConnection';
 export const DEFAULT_PAGE_INFO_TYPE = 'PageInfo';
 
+export interface RowCard {
+  id?: unknown;
+  slug?: unknown;
+  rank?: unknown;
+  animated?: unknown;
+  explicit?: unknown;
+  [key: string]: unknown;
+}
+
 export interface RowNode {
+  userId?: unknown;
+  cardId?: unknown;
+  quantity?: unknown;
   modifier?: unknown;
+  shard?: unknown;
   locked?: unknown;
-  card?: { id?: unknown; slug?: unknown } | null;
+  card?: RowCard | null;
+  [key: string]: unknown;
 }
 
 export interface Row {
+  __typename?: unknown;
   node: RowNode;
 }
 

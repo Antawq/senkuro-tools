@@ -48,7 +48,7 @@ function answerServedList(views: PriceViews, result: OperationResult): Operation
   return data ? { ...makeResult(result.operation, { data }), stale: result.stale } : result;
 }
 
-export function priceExchange(views: PriceViews, isSilent: (context: OperationContext) => boolean): Exchange {
+export function priceExchange(views: PriceViews, isSilent: (context: OperationContext) => boolean = () => false): Exchange {
   return ({ forward }) =>
     (operations$) => {
       const route: PriceRoute = { views, isSilent, answers: makeSubject(), releases: makeSubject(), heldKeys: new Set() };

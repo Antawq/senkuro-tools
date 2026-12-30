@@ -33,7 +33,7 @@ flowchart TB
   MAIN -->|"swaps the site urql client for its own with exchanges in front, wraps fetch for trade capture, adds a router guard, opens the confirm modal"| PAGE
   PAGE -->|"GraphQL over HTTP"| API
   ISO -->|"anonymous GraphQL for the profile chip and the poster art, card images for the poster"| API
-  MAIN -->|"anonymous crawl for the price sort, reads /sw.js"| API
+  MAIN -->|"fetchUserCards cache misses, anonymous crawl for the price sort, reads /sw.js"| API
 ```
 
 ## Sort by price
@@ -73,11 +73,16 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
   participant S as Site page
-  participant G as client-swap, inventory exchange
+  participant G as client-swap, user cards cache
   participant A as Site API
-  S->>G: forge or accepted trade, or a list read from cache
-  G->>A: asks the recorded pages again, network only
-  G->>S: fresh pages land in graphcache, the grid redraws
+  S->>G: asks fetchUserCards, site graphcache never stores the pages
+  G->>A: fetches only uncached pages directly over HTTP with site headers
+  G->>S: answers in 60-card cached chunks using generation cursors
+  S->>G: forgeCards or lock mutation settles
+  G->>S: patches cached lists and active price views in memory, no request
+  S->>G: unjudgeable filter, trade, pack, drop or manual refresh
+  G->>A: evicts affected lists and fetches page 1 only for mounted queries
+  G->>S: active grid or picker redraws with a fresh generation cursor
 ```
 
 ## Site search
@@ -131,7 +136,7 @@ sequenceDiagram
   N->>C: image bytes
   C->>C: draws the poster on a canvas
   U->>C: presses Download or Copy
-  C->>U: a PNG file or an image on the clipboard
+  C->>U: a PNG file, clipboard image, share sheet fallback, or long-press hint on touch
 ```
 
 ## Avatar price warning

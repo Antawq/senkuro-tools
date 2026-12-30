@@ -51,10 +51,12 @@ export function swapClient(app: VueApp, host: SwapHost, debug: Debug = () => und
     ...host.exchangesFor(siteClient),
     delegateExchange(siteClient, (operation) => debug('site request re-keyed', getOperationName(operation.query))),
   ];
+  const defaults = defaultContextOf(siteClient);
   const client = new Client({
     url,
-    requestPolicy: defaultContextOf(siteClient).requestPolicy,
-    fetchOptions: defaultContextOf(siteClient).fetchOptions,
+    requestPolicy: defaults.requestPolicy,
+    fetchOptions: defaults.fetchOptions,
+    preferGetMethod: defaults.preferGetMethod,
     suspense: true,
     exchanges,
   });

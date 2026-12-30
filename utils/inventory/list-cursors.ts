@@ -1,6 +1,6 @@
 import { makeOperation, mapExchange, type Exchange, type Operation, type OperationResult } from '@urql/core';
 
-import { CURSOR_KEY, familyIdOf, listVariablesOf, type Variables } from './list-families';
+import { CURSOR_KEY, cursorOf, familyIdOf, listVariablesOf, type Variables } from './list-families';
 
 const MAX_CURSORS = 2000;
 
@@ -12,11 +12,6 @@ export interface CursorLedger {
 interface ListAnswer {
   userCards?: { pageInfo?: { endCursor?: unknown } | null } | null;
 }
-
-const cursorOf = (variables: Variables): string | null => {
-  const cursor = variables[CURSOR_KEY];
-  return typeof cursor === 'string' ? cursor : null;
-};
 
 export function createCursorLedger(maxCursors = MAX_CURSORS): CursorLedger {
   const listIdsByCursor = new Map<string, Set<string>>();
