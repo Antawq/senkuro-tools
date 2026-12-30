@@ -17,6 +17,9 @@ export function orderCards(cards: HTMLElement[], database: Database, commission:
   });
 }
 
-export const clearOrder = (cards: HTMLElement[]): void => cards.forEach((card) => card.style.removeProperty('order'));
+export const clearOrder = (cards: HTMLElement[]): void =>
+  cards.forEach((card) => {
+    if (card.style.order !== '') card.style.removeProperty('order');
+  });
 
 export const markState = (grid: HTMLElement, state: GridState | null): void => writeAttribute(grid, STATE_ATTRIBUTE, state);

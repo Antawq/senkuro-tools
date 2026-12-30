@@ -1,3 +1,4 @@
+import { BADGE_OWN_NODES } from '../shared/badge-nodes';
 import { MODAL_FILTER_NODES } from '../shared/modal-filter-nodes';
 import { PRICE_FILTER_NODES } from '../shared/price-filter-nodes';
 import { createRefreshButton } from '../shared/refresh-button';
@@ -37,6 +38,6 @@ export function syncModalRefreshButtons(host: ModalRefreshHost, pageDocument: Do
   for (const modal of pageDocument.querySelectorAll(MODAL)) syncModal(modal, host);
 }
 
-export const isModalMutation = createMutationFilter(MODAL, `.${MODAL_REFRESH_CLASS}, ${PRICE_FILTER_NODES}, ${MODAL_FILTER_NODES}`);
+export const isModalMutation = createMutationFilter(MODAL, `.${MODAL_REFRESH_CLASS}, ${PRICE_FILTER_NODES}, ${MODAL_FILTER_NODES}, ${BADGE_OWN_NODES}`);
 
 export const createModalRefreshWatcher = (host: ModalRefreshHost) => createFrameWatcher(isModalMutation, () => syncModalRefreshButtons(host), host.nextFrame);

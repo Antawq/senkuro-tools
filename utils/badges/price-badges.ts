@@ -1,5 +1,6 @@
 import { isAppMounted } from '../shared/app-mounted';
 import { BADGE_INSET, CENTER, CENTERING_SHIFT, centerGapShift, faceGap, gapKey, insetAbove, insetBelow, NO_GAP, type FaceGap } from '../shared/badge-layout';
+import { BADGE_OWN_NODES, UNPRICED_BADGE_CLASS } from '../shared/badge-nodes';
 import { CARD_LINK, PERCENT, PRICE_DECIMALS, effectivePrice, findShownName, slugFromHref } from '../shared/cards';
 import { removeCopyButton, syncCopyButton } from '../shared/copy-button';
 import type { CardEntry, Database } from '../shared/database';
@@ -22,7 +23,7 @@ const OUTLINE_OFFSETS = ['1px 1px 0', '-1px -1px 0', '1px -1px 0', '-1px 1px 0',
 const UNKNOWN_NAME = 'Неизвестно';
 const NO_EFFECT = 'none';
 const BACK_FACE = '.card-collect-preview__back';
-const UNPRICED_BADGE = 'senkutools-unpriced-badge';
+const UNPRICED_BADGE = UNPRICED_BADGE_CLASS;
 const UNPRICED_OUTLINE = `${UNPRICED_BADGE}--outline`;
 const STACK_ITEM = '.offer-card__cnt-el, .modal-trade__swap-el .card-preview-list__cards > .card-preview-list__card';
 const VISIBLE_EDGE: BadgePositionX = 'left';
@@ -297,7 +298,7 @@ function resetBadges(state: BadgeState): void {
 function resetPageBadges(state: BadgeState): void {
   resetBadges(state);
   document.querySelectorAll<HTMLElement>('[data-badge-pos]').forEach((el) => delete el.dataset.badgePos);
-  document.querySelectorAll(`.senkuro-copy-btn, .${UNPRICED_BADGE}`).forEach((el) => el.remove());
+  document.querySelectorAll(BADGE_OWN_NODES).forEach((el) => el.remove());
 }
 
 function updateBadges(state: BadgeState, db: Database, settings: Settings, cards?: Iterable<HTMLAnchorElement>): void {
@@ -319,7 +320,9 @@ function refitCards(state: BadgeState, entries: ResizeObserverEntry[], watch: Re
       watch.unobserve(target);
       return [];
     }
-    return bandOf(target.offsetWidth) === target.dataset.badgeBand ? [] : [target];
+    const width = target.offsetWidth;
+    if (width === 0) return [];
+    return bandOf(width) === target.dataset.badgeBand ? [] : [target];
   });
   if (!state.last || stale.length === 0) return;
   stale.forEach((card) => delete card.dataset.priceBadgeAdded);

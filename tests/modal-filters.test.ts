@@ -473,9 +473,15 @@ describe('the watcher', () => {
     expect(isFilterMutation(record(results(), [document.createElement('div')]))).toBe(true);
   });
 
-  it('is not woken by a refresh button or a price control either', () => {
+  it('is not woken by a refresh button, a price control, or badge nodes either', () => {
     show('partner');
-    for (const className of ['senkutools-modal-refresh', 'senkutools-price-filter', 'senkutools-price-filter__empty']) {
+    for (const className of [
+      'senkutools-modal-refresh',
+      'senkutools-price-filter',
+      'senkutools-price-filter__empty',
+      'senkuro-copy-btn',
+      'senkutools-unpriced-badge',
+    ]) {
       const node = document.createElement('div');
       node.className = className;
       expect(isFilterMutation(record(toolbar(), [node]))).toBe(false);
@@ -500,6 +506,19 @@ describe('the other watchers of the window', () => {
       expect(isRelevant(record(parent, [node]))).toBe(false);
       expect(isRelevant(record(parent, [], [node]))).toBe(false);
       expect(isRelevant(record(node, [document.createElement('span')]))).toBe(false);
+    }
+  });
+
+  it.each(['senkuro-copy-btn', 'senkutools-unpriced-badge'])('ignore badge node .%s added, removed or updated', (className) => {
+    show('partner');
+    const card = results().firstElementChild as Element;
+    const badge = document.createElement('div');
+    badge.className = className;
+    card.append(badge);
+    for (const isRelevant of [isPickerMutation, isModalMutation, isTradeMutation]) {
+      expect(isRelevant(record(card, [badge]))).toBe(false);
+      expect(isRelevant(record(card, [], [badge]))).toBe(false);
+      expect(isRelevant(record(badge, [document.createElement('span')]))).toBe(false);
     }
   });
 });

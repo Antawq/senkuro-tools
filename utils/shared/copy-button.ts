@@ -1,8 +1,9 @@
 import { BADGE_INSET, CENTER, CENTERING_SHIFT, centerGapShift, gapKey, insetAbove, insetBelow, NO_GAP, type FaceGap } from './badge-layout';
+import { COPY_BUTTON_CLASS } from './badge-nodes';
 import type { BadgePositionX, BadgePositionY } from './settings';
 import { copyIcon, doneIcon } from './svg';
 
-const BUTTON = 'senkuro-copy-btn';
+const BUTTON = COPY_BUTTON_CLASS;
 const COPIED = `${BUTTON}--done`;
 const COPIED_MS = 1500;
 const OFFSET = BADGE_INSET;

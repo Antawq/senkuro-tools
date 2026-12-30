@@ -1,3 +1,4 @@
+import { BADGE_OWN_NODES } from '../shared/badge-nodes';
 import { CARD_ROW_CLASS } from '../shared/cards';
 import { SITE_SEGMENT, SITE_SEGMENT_CONTENT, SITE_SEGMENT_INNER, SITE_TAB, SITE_TAB_ACTIVE, childWithClass, element, writeAttribute } from '../shared/dom';
 import { isListComplete, retriggerPaging } from '../shared/paging-sentinel';
@@ -13,7 +14,7 @@ const WINDOWS_WITHOUT_SHARDS = ['для переплавки', 'для раск�
 const SWITCH = 'senkutools-shard-switch';
 const SWITCH_BUTTON = `${SWITCH}__button`;
 export const SHARD_NOTE_CLASS = `${SWITCH}__empty`;
-const OWN_NODES = `.${SWITCH}, .${SHARD_NOTE_CLASS}, .${MODAL_REFRESH_CLASS}, ${PRICE_FILTER_NODES}, ${MODAL_FILTER_NODES}`;
+const OWN_NODES = `.${SWITCH}, .${SHARD_NOTE_CLASS}, .${MODAL_REFRESH_CLASS}, ${PRICE_FILTER_NODES}, ${MODAL_FILTER_NODES}, ${BADGE_OWN_NODES}`;
 export const SHARD_VIEW_ATTRIBUTE = 'data-senkutools-shard-view';
 const GROUP_LABEL = 'Что показывать';
 
@@ -63,6 +64,7 @@ const createShardSwitch = (view: ShardView, select: (next: ShardView) => void): 
 };
 
 const emptyTextOf = (results: Element, view: ShardView): string | null => {
+  if (view === 'all') return null;
   const wantsShards = view === 'shards';
   const rows = [...results.querySelectorAll(`.${CARD_ROW_CLASS}`)];
   const isViewEmpty = rows.length > 0 && rows.every((row) => row.matches(SHARD_ROW) !== wantsShards);

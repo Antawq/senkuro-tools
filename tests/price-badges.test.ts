@@ -497,6 +497,17 @@ describe('createPriceBadges', () => {
       expect(sizeOf()).toBe('16px');
     });
 
+    it('skips hidden cards with zero offsetWidth instead of re-badging or unobserving them', () => {
+      renderWatched(168, { ...DEFAULT_SETTINGS, copyBtn: true });
+      widthOf(linkOf(), 0);
+      const setAttribute = vi.spyOn(Element.prototype, 'setAttribute');
+      watch.fire(linkOf());
+      expect(setAttribute).not.toHaveBeenCalled();
+      expect(watch.unobserve).not.toHaveBeenCalled();
+      expect(document.querySelector('[data-senkuro-price]')?.getAttribute('data-senkuro-price')).toBe('1.00');
+      expect(document.querySelector('.senkuro-copy-btn')).not.toBeNull();
+    });
+
     it('refits the question mark of a card the database does not know', () => {
       document.body.innerHTML =
         '<a class="card-collect" href="/cards/hsr-kafka-c"><div class="card-collect__front"><img class="card-collect__img" alt="Кафка"></div></a>';

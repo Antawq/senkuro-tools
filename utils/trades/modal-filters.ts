@@ -1,3 +1,4 @@
+import { BADGE_OWN_NODES } from '../shared/badge-nodes';
 import { CARD_ROW_CLASS } from '../shared/cards';
 import type { Database } from '../shared/database';
 import { childWithClass, element, writeAttribute } from '../shared/dom';
@@ -12,7 +13,7 @@ import { createFrameWatcher, createMutationFilter } from './mutation-watcher';
 import { isShardHidden, SHARD_NOTE_CLASS } from './shard-switch';
 
 const FILTERED_ATTRIBUTE = 'data-senkutools-filtered';
-const OWN_NODES = `${MODAL_FILTER_NODES}, .${MODAL_REFRESH_CLASS}, ${PRICE_FILTER_NODES}`;
+const OWN_NODES = `${MODAL_FILTER_NODES}, .${MODAL_REFRESH_CLASS}, ${PRICE_FILTER_NODES}, ${BADGE_OWN_NODES}`;
 
 interface ModalFilters {
   lock: LockView;
@@ -76,11 +77,18 @@ function markRows(rows: readonly Element[], { lock, words }: RowFilter, database
 function syncRows(modal: Element, picker: HTMLElement, filters: ModalFilters, database: Database): void {
   const results = childWithClass(picker, RESULTS_CLASS);
   const rowFilter = rowFilterOf(modal, filters);
-  const rows = results ? [...results.querySelectorAll(`:scope > .${CARD_ROW_CLASS}`)] : [];
+  if (!results || !isRowFilterOn(rowFilter)) {
+    if (results) {
+      for (const row of results.querySelectorAll(`:scope > [${FILTERED_ATTRIBUTE}]`)) row.removeAttribute(FILTERED_ATTRIBUTE);
+    }
+    syncNote(picker, results, null);
+    return;
+  }
+  const rows = [...results.querySelectorAll(`:scope > .${CARD_ROW_CLASS}`)];
   markRows(rows, rowFilter, database);
-  const isEmpty = results !== undefined && isUserCardsStep(modal) && isEmptyByFilters(picker, results, rows);
+  const isEmpty = isUserCardsStep(modal) && isEmptyByFilters(picker, results, rows);
   syncNote(picker, results, isEmpty ? noteTextOf(rowFilter) : null);
-  if (results && isRowFilterOn(rowFilter)) retriggerPaging(results);
+  retriggerPaging(results);
 }
 
 function syncControls(modal: Element, toolbar: Element, filters: ModalFilters, resync: () => void, onLockChange?: LockSelect): void {

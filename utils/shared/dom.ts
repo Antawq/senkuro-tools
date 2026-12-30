@@ -6,8 +6,9 @@ export const SITE_TAB = 'button button--secondary button--auto button-size--md b
 export const SITE_TAB_ACTIVE = 'tabs-tab--active';
 
 export function writeAttribute(target: Element, name: string, attributeValue: string | null): void {
-  if (attributeValue === null) target.removeAttribute(name);
-  else if (target.getAttribute(name) !== attributeValue) target.setAttribute(name, attributeValue);
+  if (attributeValue === null) {
+    if (target.hasAttribute(name)) target.removeAttribute(name);
+  } else if (target.getAttribute(name) !== attributeValue) target.setAttribute(name, attributeValue);
 }
 
 export const childWithClass = (parent: Element, className: string): HTMLElement | undefined =>
