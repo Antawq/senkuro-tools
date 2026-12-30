@@ -252,12 +252,17 @@ const applySearch = (state: SortState, toolbar: Element, query: string): void =>
 const setSearchEntered = (state: SortState, toolbar: Element, isEntered: boolean): void =>
   applyFilter(state, toolbar, isSearchEntered(toolbar) === isEntered, () => writeSearchEntered(toolbar, isEntered));
 
-const needsNewOrder = (state: SortState, current: PriceInputs, place: SortPlace): boolean => {
+const hasSentFilters = (sent: SentOrder, toolbar: Element): boolean =>
+  sent.rangeKey === rangeKeyOf(readRange(toolbar)) && sent.searchKey === readSearch(toolbar);
+
+const hasSentInputs = (sent: SentOrder, { database, commission }: PriceInputs): boolean => sent.database === database && sent.commission === commission;
+
+function needsNewOrder(state: SortState, current: PriceInputs, { toolbar }: SortPlace): boolean {
+  if (state.rows === null || !isViewRunning(state)) return false;
   const sent = state.sentWith;
-  if (state.rows === null || !isViewRunning(state) || (sent === null && !isWanted(place.toolbar))) return false;
-  if (sent?.database !== current.database || sent.commission !== current.commission) return true;
-  return sent.sort !== state.sort || sent.rangeKey !== rangeKeyOf(readRange(place.toolbar)) || sent.searchKey !== readSearch(place.toolbar);
-};
+  if (sent === null) return isWanted(toolbar);
+  return sent.sort !== state.sort || !hasSentInputs(sent, current) || !hasSentFilters(sent, toolbar);
+}
 
 function decorateOpenMenu(state: SortState): void {
   const menuPlace = findMenuPlace(state.pageDocument);
@@ -272,11 +277,9 @@ function rangeLabelFor(state: SortState, place: SortPlace): string {
 function emptyTextOf(state: SortState, { toolbar }: SortPlace): string | null {
   const sent = state.sentWith;
   if (state.phase !== 'ready' || state.place?.toolbar !== toolbar || sent?.shownCount !== 0) return null;
-  const searchKey = readSearch(toolbar);
-  const rangeKey = rangeKeyOf(readRange(toolbar));
-  if (sent.searchKey !== searchKey || sent.rangeKey !== rangeKey) return null;
-  if (searchKey !== null) return EMPTY_LIST_TEXT.search;
-  return rangeKey === null ? null : EMPTY_LIST_TEXT.range;
+  if (!hasSentFilters(sent, toolbar)) return null;
+  if (sent.searchKey !== null) return EMPTY_LIST_TEXT.search;
+  return sent.rangeKey === null ? null : EMPTY_LIST_TEXT.range;
 }
 
 function syncRangeControls(state: SortState, places: SortPlace[]): void {
@@ -352,10 +355,11 @@ function handleViewState(state: SortState, event: Event): void {
   state.host.schedule();
 }
 
+const isStale = ({ phase, rows }: SortState, { viewId }: PriceRows): boolean => phase === 'ready' && rows !== null && viewId <= rows.viewId;
+
 function handleViewRows(state: SortState, event: Event): void {
   const scopedRows = priceRowsSignal.read(event);
-  if (!scopedRows || scopedRows.scope !== state.scope || !isViewRunning(state)) return;
-  if (state.phase === 'ready' && state.rows !== null && scopedRows.viewId <= state.rows.viewId) return;
+  if (!scopedRows || !isListening(state, scopedRows.scope) || isStale(state, scopedRows)) return;
   state.eventCount += 1;
   state.rows = { viewId: scopedRows.viewId, slugs: scopedRows.slugs, names: scopedRows.names };
   state.revision = 0;

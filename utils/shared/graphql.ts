@@ -100,6 +100,48 @@ const combineSignals = (signal: AbortSignal | undefined, timeoutMs: number): Abo
   return signal;
 };
 
+const isRedirected = (response: Response): boolean => response.type === 'opaqueredirect' || isRedirect(response.status);
+
+async function send(request: RequestInit, transport: Transport, signal: AbortSignal | undefined): Promise<Response | null> {
+  try {
+    return await transport.fetch(transport.endpoint ?? API_ENDPOINT, { ...request, signal: combineSignals(signal, TIMEOUT_MS) });
+  } catch {
+    if (signal?.aborted) throw new ApiError('network');
+    transport.ledger?.noteFailure();
+    return null;
+  }
+}
+
+async function sendInTurn(request: RequestInit, transport: Transport, signal: AbortSignal | undefined): Promise<Response | null> {
+  await waitForTurn(transport, signal);
+  if (signal?.aborted) throw new ApiError('network');
+  const response = await send(request, transport, signal);
+  if (response && isRedirected(response)) throw new ApiError('redirect', response.status || null);
+  if (response?.status === HTTP_TOO_MANY_REQUESTS) transport.ledger?.close();
+  return response;
+}
+
+const requestOf = (token: string | null, body: string): RequestInit => ({
+  method: 'POST',
+  headers: { ...JSON_HEADERS, ...(token ? { authorization: `Bearer ${token}` } : {}) },
+  body,
+  credentials: 'omit',
+  redirect: 'manual',
+  referrerPolicy: 'no-referrer',
+});
+
+function nextTryDelayMs(response: Response | null, attempt: number, transport: Transport): number | null {
+  if (attempt >= MAX_ATTEMPTS) return null;
+  if (!response) return backoffMs(attempt, transport.random);
+  const delayMs = RETRIED_STATUSES.has(response.status) ? retryDelayMs(response, attempt, transport) : Number.POSITIVE_INFINITY;
+  return delayMs <= MAX_WAIT_MS ? delayMs : null;
+}
+
+function readAnswer<T>(response: Response | null): Promise<T> {
+  if (!response) throw new ApiError('network');
+  return decode<T>(response);
+}
+
 export async function execute<T>(
   token: string | null,
   document: string,
@@ -108,39 +150,12 @@ export async function execute<T>(
   transport: Transport = browserTransport,
   signal?: AbortSignal
 ): Promise<T> {
-  const body = JSON.stringify({ query: document, operationName, variables });
-  const headers: Record<string, string> = { ...JSON_HEADERS, ...(token ? { authorization: `Bearer ${token}` } : {}) };
+  const request = requestOf(token, JSON.stringify({ query: document, operationName, variables }));
   for (let attempt = 1; ; attempt++) {
-    await waitForTurn(transport, signal);
-    if (signal?.aborted) throw new ApiError('network');
-    let response: Response;
-    try {
-      response = await transport.fetch(transport.endpoint ?? API_ENDPOINT, {
-        method: 'POST',
-        headers,
-        body,
-        credentials: 'omit',
-        redirect: 'manual',
-        referrerPolicy: 'no-referrer',
-        signal: combineSignals(signal, TIMEOUT_MS),
-      });
-    } catch {
-      if (signal?.aborted) throw new ApiError('network');
-      transport.ledger?.noteFailure();
-      if (attempt >= MAX_ATTEMPTS) throw new ApiError('network');
-      await transport.sleep(backoffMs(attempt, transport.random));
-      continue;
-    }
-    if (response.type === 'opaqueredirect' || isRedirect(response.status)) throw new ApiError('redirect', response.status || null);
-    if (response.status === HTTP_TOO_MANY_REQUESTS) transport.ledger?.close();
-    if (RETRIED_STATUSES.has(response.status) && attempt < MAX_ATTEMPTS) {
-      const wait = retryDelayMs(response, attempt, transport);
-      if (wait <= MAX_WAIT_MS) {
-        response.body?.cancel().catch(() => undefined);
-        await transport.sleep(wait);
-        continue;
-      }
-    }
-    return decode<T>(response);
+    const response = await sendInTurn(request, transport, signal);
+    const delayMs = nextTryDelayMs(response, attempt, transport);
+    if (delayMs === null) return readAnswer<T>(response);
+    response?.body?.cancel().catch(() => undefined);
+    await transport.sleep(delayMs);
   }
 }

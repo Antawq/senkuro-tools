@@ -67,12 +67,15 @@ const cursorsOf = (parts: readonly CollectionPart[]): Record<string, string | nu
     })
   );
 
-const readPage = (connection: Connection | null | undefined): WalkPage<UserCardNode> => ({
-  rows: (connection?.edges ?? []).flatMap((edge) => edge?.node ?? []),
-  endCursor: connection?.pageInfo?.endCursor ?? null,
-  hasNextPage: connection?.pageInfo?.hasNextPage === true,
-  totalCount: typeof connection?.totalCount === 'number' ? connection.totalCount : null,
-});
+function readPage(connection: Connection | null | undefined): WalkPage<UserCardNode> {
+  const { edges, pageInfo, totalCount } = connection ?? {};
+  return {
+    rows: (edges ?? []).flatMap((edge) => edge?.node ?? []),
+    endCursor: pageInfo?.endCursor ?? null,
+    hasNextPage: pageInfo?.hasNextPage === true,
+    totalCount: typeof totalCount === 'number' ? totalCount : null,
+  };
+}
 
 function toCard({ card, quantity, shard }: UserCardNode): UserCard | null {
   if (typeof card?.slug !== 'string' || typeof quantity !== 'number' || !Number.isFinite(quantity) || quantity <= 0) return null;
