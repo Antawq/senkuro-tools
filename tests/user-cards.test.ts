@@ -1,185 +1,126 @@
 import { describe, expect, it } from 'vitest';
 
 import { fetchUserCards, packCards, unpackCards } from '../utils/profile/user-cards';
-import { USER_CARDS_MAX_PAGES, USER_CARDS_PAGE_SIZE } from '../utils/shared/paging';
 import type { Transport } from '../utils/shared/graphql';
-import { FAST_DELAY_MS, FAST_PAGES, THROTTLED_DELAY_MS, delayForPage } from '../utils/shared/paging';
+import { WALK_MAX_ROUNDS } from '../utils/shared/paging';
+import { answerCollection, type CollectionRequest, type ServedCard } from './helpers/collection-server';
 
-interface Sent {
-  operationName: string;
-  variables: Record<string, unknown>;
-}
+const PAGE_SIZE = 2;
 
-const json = (body: unknown, status = 200, headers: Record<string, string> = {}): Response =>
-  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
+const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
-const node = (slug: string, quantity: number, shard = false) => ({ node: { quantity, shard, card: { slug } } });
-
-const page = (edges: unknown[], next: string | null) => ({ data: { userCards: { pageInfo: { hasNextPage: next !== null, endCursor: next }, edges } } });
-
-const bodyOf = (init?: RequestInit): string => (typeof init?.body === 'string' ? init.body : '{}');
-
-const serve = (answer: (sent: Sent, index: number) => Response) => {
-  const sent: Sent[] = [];
-  const sleeps: number[] = [];
+const serve = (answer: (sent: CollectionRequest, index: number) => Response) => {
+  const sent: CollectionRequest[] = [];
   const transport: Transport = {
     fetch: (_url: RequestInfo | URL, init?: RequestInit) => {
-      const body = JSON.parse(bodyOf(init)) as Sent;
-      sent.push(body);
-      return Promise.resolve(answer(body, sent.length - 1));
+      sent.push(JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as CollectionRequest);
+      return Promise.resolve(answer(sent.at(-1) as CollectionRequest, sent.length - 1));
     },
-    sleep: (ms: number) => {
-      sleeps.push(ms);
-      return Promise.resolve();
-    },
+    sleep: () => Promise.resolve(),
     random: () => 0,
   };
-  return { sent, sleeps, transport };
+  return { sent, transport };
 };
 
+const serveCards = (cards: ServedCard[], pageSize = PAGE_SIZE) => serve((request) => json(answerCollection(request, cards, pageSize)));
+
+const many = (count: number, prefix: string, over: Partial<ServedCard>): ServedCard[] =>
+  Array.from({ length: count }, (_, index) => ({ slug: `${prefix}-${index}`, ...over }));
+
+const listsIn = (request: CollectionRequest | undefined): string[] =>
+  [...(request?.query ?? '').matchAll(/(\w+): userCards\(/g)].map((match) => match[1] ?? '');
+
+const bySlug = (left: { slug: string }, right: { slug: string }): number => left.slug.localeCompare(right.slug);
+
 describe('fetchUserCards', () => {
-  it('walks every page of the inventory by its cursor', async () => {
-    const pages: Record<string, unknown> = {
-      first: page([node('a-a', 2), node('b-b', 1)], 'c1'),
-      c1: page([node('c-c', 5)], 'c2'),
-      c2: page([node('d-d', 1, true)], null),
-    };
-    const { sent, transport } = serve((request) => json(pages[(request.variables.after as string | null) ?? 'first']));
+  it('reads the F cards, the other cards and the shards together, each from both ends', async () => {
+    const cards = [...many(7, 'f', { rank: 'F' }), ...many(3, 'd', { rank: 'D' }), ...many(5, 'piece', { rank: 'D', modifier: 1, shard: true })];
+    const { sent, transport } = serveCards(cards);
+    const read = await fetchUserCards('user-1', undefined, transport);
+    expect([...read].sort(bySlug)).toEqual(cards.map(({ slug, shard = false }) => ({ slug, quantity: 1, shard })).sort(bySlug));
+    expect(sent).toHaveLength(2);
+    expect(listsIn(sent[0])).toEqual(['head0', 'tail0', 'head1', 'tail1', 'head2', 'tail2']);
+  });
+
+  it('stops asking for a part it has read to the end', async () => {
+    const { sent, transport } = serveCards([...many(9, 'f', { rank: 'F' }), ...many(2, 'x', { rank: 'X' })]);
+    expect(await fetchUserCards('user-1', undefined, transport)).toHaveLength(11);
+    expect(sent.map(listsIn).map((lists) => lists.length)).toEqual([6, 2, 2]);
+    expect(sent[1]?.variables).toEqual({ userId: 'user-1', head0: 'f-1:0', tail0: 'f-7:0' });
+  });
+
+  it('reads a rank it has never heard of', async () => {
+    const { transport } = serveCards([{ slug: 'brand-new', rank: 'Z' }]);
+    expect(await fetchUserCards('user-1', undefined, transport)).toEqual([{ slug: 'brand-new', quantity: 1, shard: false }]);
+  });
+
+  it('keeps a card and its shard apart', async () => {
+    const { transport } = serveCards([
+      { slug: 'same', rank: 'D', quantity: 2 },
+      { slug: 'same', rank: 'D', modifier: 1, shard: true, quantity: 3 },
+    ]);
+    expect(await fetchUserCards('user-1', undefined, transport)).toEqual([
+      { slug: 'same', quantity: 2, shard: false },
+      { slug: 'same', quantity: 3, shard: true },
+    ]);
+  });
+
+  it('tells how many cards it has read after every answer', async () => {
     const progress: number[] = [];
-    const cards = await fetchUserCards(null, 'user-1', { onPage: ({ cards: loaded }) => progress.push(loaded.length) }, transport);
-    expect(cards).toEqual([
-      { slug: 'a-a', quantity: 2, shard: false },
-      { slug: 'b-b', quantity: 1, shard: false },
-      { slug: 'c-c', quantity: 5, shard: false },
-      { slug: 'd-d', quantity: 1, shard: true },
-    ]);
-    expect(progress).toEqual([2, 3, 4]);
-    expect(sent.map((request) => request.operationName)).toEqual(['UserCards', 'UserCards', 'UserCards']);
-    expect(sent.map((request) => request.variables)).toEqual([
-      { userId: 'user-1', first: USER_CARDS_PAGE_SIZE, after: null, orderBy: { field: 'CREATED_AT', direction: 'ASC' } },
-      { userId: 'user-1', first: USER_CARDS_PAGE_SIZE, after: 'c1', orderBy: { field: 'CREATED_AT', direction: 'ASC' } },
-      { userId: 'user-1', first: USER_CARDS_PAGE_SIZE, after: 'c2', orderBy: { field: 'CREATED_AT', direction: 'ASC' } },
-    ]);
+    const { transport } = serveCards(many(9, 'f', { rank: 'F' }));
+    await fetchUserCards('user-1', { onProgress: (loaded) => progress.push(loaded) }, transport);
+    expect(progress).toEqual([4, 8, 9]);
   });
 
-  it('asks only for the fields it uses', async () => {
-    const queries: string[] = [];
-    const transport: Transport = {
-      fetch: (_url: RequestInfo | URL, init?: RequestInit) => {
-        queries.push((JSON.parse(bodyOf(init)) as { query: string }).query);
-        return Promise.resolve(json(page([], null)));
-      },
-      sleep: () => Promise.resolve(),
-      random: () => 0,
-    };
-    await fetchUserCards(null, 'user-1', undefined, transport);
-    expect(queries[0]).toContain('edges { node { quantity shard card { slug } } }');
-    expect(queries[0]).not.toMatch(/image|titles|locked|modifier/);
+  it('asks only for the fields it uses, a hundred rows a list', async () => {
+    const { sent, transport } = serveCards([]);
+    await fetchUserCards('user-1', undefined, transport);
+    expect(sent[0]?.query).toContain('edges { node { quantity modifier shard card { slug } } }');
+    expect(sent[0]?.query).toContain('first: 100');
+    expect(sent[0]?.query).not.toMatch(/image|titles|locked/);
+    expect(sent[0]?.operationName).toBe('UserCards');
   });
 
-  it('skips entries it cannot use and keeps the shard flag', async () => {
-    const edges = [
-      null,
-      { node: null },
-      { node: { quantity: 1, shard: false, card: null } },
-      { node: { quantity: 1, shard: false, card: { slug: '' } } },
-      node('zero', 0),
-      node('negative', -3),
-      { node: { quantity: '4', shard: false, card: { slug: 'text-quantity' } } },
-      node('kept', 3),
-      node('piece', 2, true),
-      { node: { quantity: 1, card: { slug: 'no-flag' } } },
-    ];
-    const { transport } = serve(() => json(page(edges, null)));
-    expect(await fetchUserCards(null, 'user-1', undefined, transport)).toEqual([
-      { slug: 'kept', quantity: 3, shard: false },
-      { slug: 'piece', quantity: 2, shard: true },
-      { slug: 'no-flag', quantity: 1, shard: false },
+  it('skips a card without a usable quantity', async () => {
+    const { transport } = serveCards([
+      { slug: 'zero', quantity: 0 },
+      { slug: 'negative', quantity: -3 },
+      { slug: 'text', quantity: '4' },
+      { slug: 'kept', quantity: 3 },
     ]);
+    expect(await fetchUserCards('user-1', undefined, transport)).toEqual([{ slug: 'kept', quantity: 3, shard: false }]);
   });
 
   it('answers an empty list for an empty or missing inventory', async () => {
-    const empty = serve(() => json(page([], null)));
-    expect(await fetchUserCards(null, 'user-1', undefined, empty.transport)).toEqual([]);
-    const missing = serve(() => json({ data: { userCards: null } }));
-    expect(await fetchUserCards(null, 'user-1', undefined, missing.transport)).toEqual([]);
+    expect(await fetchUserCards('user-1', undefined, serveCards([]).transport)).toEqual([]);
+    const missing = serve(() => json({ data: { head0: null } }));
+    expect(await fetchUserCards('user-1', undefined, missing.transport)).toEqual([]);
+    expect(missing.sent).toHaveLength(1);
   });
 
-  it('stops when a page claims there is more but gives no cursor', async () => {
-    const { sent, transport } = serve(() => json({ data: { userCards: { pageInfo: { hasNextPage: true, endCursor: null }, edges: [node('a-a', 1)] } } }));
-    expect(await fetchUserCards(null, 'user-1', undefined, transport)).toHaveLength(1);
-    expect(sent).toHaveLength(1);
-  });
-
-  it('gives up instead of walking pages for ever', async () => {
-    let cursor = 0;
-    const { sent, transport } = serve(() => json(page([node('a-a', 1)], `c${++cursor}`)));
-    const error = await fetchUserCards(null, 'user-1', undefined, transport).catch((thrown: unknown) => thrown);
-    expect(error).toMatchObject({ failure: 'limit' });
-    expect(sent).toHaveLength(USER_CARDS_MAX_PAGES);
+  it('gives up instead of walking for ever', async () => {
+    const endless = (index: number) => ({
+      totalCount: 1_000_000,
+      pageInfo: { hasNextPage: true, endCursor: `c${index}` },
+      edges: [{ node: { quantity: 1, modifier: 0, shard: false, card: { slug: `s-${index}` } } }],
+    });
+    const { sent, transport } = serve((_request, index) => json({ data: { head0: endless(2 * index), tail0: endless(2 * index + 1) } }));
+    expect(await fetchUserCards('user-1', undefined, transport).catch((thrown: unknown) => thrown)).toMatchObject({ failure: 'limit' });
+    expect(sent).toHaveLength(WALK_MAX_ROUNDS);
   });
 
   it('passes an api failure on', async () => {
     const { transport } = serve(() => json({}, 503));
-    expect(await fetchUserCards(null, 'user-1', undefined, transport).catch((thrown: unknown) => thrown)).toMatchObject({ failure: 'http', status: 503 });
+    expect(await fetchUserCards('user-1', undefined, transport).catch((thrown: unknown) => thrown)).toMatchObject({ failure: 'http', status: 503 });
   });
 
-  it('stops and rejects when aborted via signal', async () => {
+  it('sends nothing once it is told to stop', async () => {
     const controller = new AbortController();
     controller.abort();
-    const { transport, sent } = serve(() => json(page([node('a-a', 1)], null)));
-    const error = await fetchUserCards(null, 'user-1', { signal: controller.signal }, transport).catch((thrown: unknown) => thrown);
-    expect(error).toMatchObject({ failure: 'network' });
+    const { sent, transport } = serveCards([]);
+    const asked = fetchUserCards('user-1', { signal: controller.signal }, transport);
+    expect(await asked.catch((thrown: unknown) => thrown)).toMatchObject({ failure: 'network' });
     expect(sent).toHaveLength(0);
-  });
-
-  it('delays requests after the first 1,000 cards', () => {
-    expect(delayForPage(0)).toBe(FAST_DELAY_MS);
-    expect(delayForPage(FAST_PAGES - 1)).toBe(FAST_DELAY_MS);
-    expect(delayForPage(FAST_PAGES)).toBe(THROTTLED_DELAY_MS);
-    expect(delayForPage(150)).toBe(THROTTLED_DELAY_MS);
-  });
-
-  it('does not sleep between pages during the fast first 1,000 cards', async () => {
-    const pages: Record<string, unknown> = {
-      first: page([node('a-a', 1)], 'c1'),
-      c1: page([node('b-b', 1)], null),
-    };
-    const { transport, sleeps } = serve((req) => json(pages[(req.variables.after as string | null) ?? 'first']));
-    const cards = await fetchUserCards(null, 'user-1', undefined, transport);
-    expect(cards).toHaveLength(2);
-    expect(sleeps).toEqual([]);
-  });
-
-  it('waits out a short retry-after once and carries on', async () => {
-    let call = 0;
-    const { transport, sleeps } = serve(() => (++call === 1 ? json({}, 429, { 'retry-after': '2' }) : json(page([node('a-a', 1)], null))));
-    expect(await fetchUserCards(null, 'user-1', undefined, transport)).toEqual([{ slug: 'a-a', quantity: 1, shard: false }]);
-    expect(call).toBe(2);
-    expect(sleeps).toEqual([2000]);
-  });
-
-  it('stops at the first 429 that names no wait', async () => {
-    const { transport, sent } = serve(() => json({}, 429));
-    expect(await fetchUserCards(null, 'user-1', undefined, transport).catch((thrown: unknown) => thrown)).toMatchObject({ failure: 'http', status: 429 });
-    expect(sent).toHaveLength(1);
-  });
-
-  it('continues from a saved cursor with the cards it already has', async () => {
-    const { transport, sent } = serve(() => json(page([node('b-b', 1)], null)));
-    const states: unknown[] = [];
-    const from = { cards: [{ slug: 'a-a', quantity: 2, shard: false }], after: 'c1', pages: 1 };
-    const cards = await fetchUserCards(null, 'user-1', { from, onPage: (state) => states.push(state) }, transport);
-    expect(sent.map((request) => request.variables.after)).toEqual(['c1']);
-    expect(cards.map((card) => card.slug)).toEqual(['a-a', 'b-b']);
-    expect(states).toEqual([{ cards, after: null, pages: 2 }]);
-  });
-
-  it('keeps the slower pace for the pages after a resume', async () => {
-    const pages: Record<string, unknown> = { c1: page([node('a-a', 1)], 'c2'), c2: page([node('b-b', 1)], null) };
-    const { transport, sleeps } = serve((request) => json(pages[request.variables.after as string]));
-    await fetchUserCards(null, 'user-1', { from: { cards: [], after: 'c1', pages: FAST_PAGES } }, transport);
-    expect(sleeps).toEqual([THROTTLED_DELAY_MS]);
   });
 });
 

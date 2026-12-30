@@ -1,15 +1,13 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 
-import { forgetCollection, isComplete, readCollection, saveCollection, type Collection } from '../utils/profile/profile-store';
+import { forgetCollection, readCollection, saveCollection, type Collection } from '../utils/profile/profile-store';
 import { MS_PER_MINUTE } from '../utils/shared/time';
 
 const collection = (over: Partial<Collection> = {}): Collection => ({
   at: Date.now(),
   userId: 'u1',
   cards: [{ slug: 'a-a', quantity: 2, shard: true }],
-  after: null,
-  pages: 1,
   ...over,
 });
 
@@ -21,7 +19,7 @@ beforeEach(() => {
 
 describe('profile store', () => {
   it('gives a saved collection back to any reader of extension storage', async () => {
-    const saved = collection({ after: 'c1' });
+    const saved = collection();
     await saveCollection('phaivroh', saved);
     expect(await readCollection('phaivroh')).toEqual(saved);
     expect(await readCollection('chu')).toBeNull();
@@ -40,12 +38,19 @@ describe('profile store', () => {
   });
 
   it('ignores entries it cannot read', async () => {
-    await fakeBrowser.storage.local.set({ profileCollections: { a: 5, b: { at: 'now' }, c: { at: Date.now(), userId: 'u', pages: 1, after: 7 } } });
+    await fakeBrowser.storage.local.set({ profileCollections: { a: 5, b: { at: 'now' }, c: { at: Date.now() } } });
     expect(await Promise.all(['a', 'b', 'c'].map((slug) => readCollection(slug)))).toEqual([null, null, null]);
   });
 
+  it('ignores a collection an older version left half read', async () => {
+    const entry = { at: Date.now(), userId: 'u1', cards: [['a-a', 1, 0]], pages: 1 };
+    await fakeBrowser.storage.local.set({ profileCollections: { half: { ...entry, after: 'c1' }, whole: { ...entry, after: null } } });
+    expect(await readCollection('half')).toBeNull();
+    expect((await readCollection('whole'))?.cards).toHaveLength(1);
+  });
+
   it('forgets one profile, whatever its state, and keeps the others', async () => {
-    await saveCollection('phaivroh', collection({ after: 'c1' }));
+    await saveCollection('phaivroh', collection());
     await saveCollection('chu', collection({ userId: 'u2' }));
     await forgetCollection('phaivroh');
     expect(await readCollection('phaivroh')).toBeNull();
@@ -60,11 +65,5 @@ describe('profile store', () => {
     await saveCollection('chu', collection());
     await forgetCollection('nobody');
     expect(await readCollection('chu')).not.toBeNull();
-  });
-
-  it('tells a finished collection from a paused or an empty one', () => {
-    expect(isComplete(collection())).toBe(true);
-    expect(isComplete(collection({ after: 'c1' }))).toBe(false);
-    expect(isComplete(collection({ pages: 0 }))).toBe(false);
   });
 });

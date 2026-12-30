@@ -4,7 +4,7 @@ import { element } from '../shared/dom';
 import { chevronIcon, refreshIcon } from '../shared/svg';
 import { R_RANK, UNKNOWN_LEGEND, UNKNOWN_MARK, type Valuation } from '../shared/trade-value';
 import { calculateProfileValue, extractProfileSlug, fetchProfileCards, fetchProfileUser, type ProfileValueSummary } from './profile-cards';
-import { forgetCollection, isComplete, readCollection, saveCollection, warnStoreFailure, type Collection } from './profile-store';
+import { forgetCollection, readCollection, saveCollection, warnStoreFailure, type Collection } from './profile-store';
 
 export const WIDGET_ID = 'senkuro-profile-card-value';
 
@@ -19,7 +19,6 @@ const GUTTER_PROPERTY = '--senkuro-gutter';
 const SHIFT_PROPERTY = '--senkuro-popover-shift';
 const EMPTY = '-';
 const POPOVER_ICON_SIZE_PX = 13;
-const FORGET_REASON = 'forgotten';
 
 const TEXT = {
   idle: 'Посчитать ценность',
@@ -65,20 +64,20 @@ const reading = new Set<string>();
 
 export const isTradeOpen = (): boolean => Boolean(document.querySelector('.modal-content--trade, .modal-trade'));
 
-export function abortProfileLoading(slug?: string, reason?: string): void {
+export function abortProfileLoading(slug?: string): void {
   if (slug) {
-    inProgress.get(slug)?.abort(reason);
+    inProgress.get(slug)?.abort();
     inProgress.delete(slug);
   } else {
     for (const controller of inProgress.values()) {
-      controller.abort(reason);
+      controller.abort();
     }
     inProgress.clear();
   }
 }
 
 export async function forgetProfileBadge(slug: string): Promise<void> {
-  abortProfileLoading(slug, FORGET_REASON);
+  abortProfileLoading(slug);
   await forgetCollection(slug);
   known.delete(slug);
 }
@@ -277,41 +276,34 @@ const widgetFor = (slug: string): HTMLElement | null => {
   return widget?.dataset.slug === slug ? widget : null;
 };
 
-async function download(slug: string, signal: AbortSignal, fresh: boolean, onPage: (latest: Collection) => void): Promise<Collection | null> {
+function showProgress(slug: string, loaded: number): void {
+  const widget = widgetFor(slug);
+  if (widget?.classList.contains(LOADING)) renderLoading(widget, progressText(loaded));
+}
+
+async function download(slug: string, signal: AbortSignal, fresh: boolean): Promise<Collection | null> {
   const stored = fresh ? null : ((await readCollection(slug).catch(warnStoreFailure)) ?? known.get(slug) ?? null);
-  if (stored && isComplete(stored)) {
+  if (stored) {
     known.set(slug, stored);
     return stored;
   }
-  const userId = stored?.userId ?? (await fetchProfileUser(slug, undefined, signal))?.id;
+  const at = Date.now();
+  const userId = (await fetchProfileUser(slug, undefined, signal))?.id;
   if (!userId) return null;
-  const started: Collection = stored ?? { at: Date.now(), userId, cards: [], after: null, pages: 0 };
-  let latest = started;
-  await fetchProfileCards(userId, {
-    from: started,
-    signal,
-    onPage: (page) => {
-      latest = { ...started, ...page };
-      onPage(latest);
-      const widget = widgetFor(slug);
-      if (widget?.classList.contains(LOADING)) renderLoading(widget, progressText(page.cards.length));
-    },
-  });
-  remember(slug, latest);
-  return latest;
+  const cards = await fetchProfileCards(userId, { signal, onProgress: (loaded) => showProgress(slug, loaded) });
+  const collection = { at, userId, cards };
+  remember(slug, collection);
+  return collection;
 }
 
 function load(slug: string, deps: ProfileBadgeDeps, fresh = false): void {
   if (inProgress.has(slug) || isTradeOpen()) return;
   const controller = new AbortController();
   inProgress.set(slug, controller);
-  const progress: { latest?: Collection } = {};
 
   void (async () => {
     try {
-      const collection = await download(slug, controller.signal, fresh, (latest) => {
-        progress.latest = latest;
-      });
+      const collection = await download(slug, controller.signal, fresh);
       const widget = widgetFor(slug);
       if (!widget) return;
       if (!collection) {
@@ -321,7 +313,6 @@ function load(slug: string, deps: ProfileBadgeDeps, fresh = false): void {
       renderSummary(widget, slug, calculateProfileValue(collection.cards, deps.db, deps.valuation), deps);
       widget.dataset.valuation = valuationKey(deps.valuation);
     } catch (error) {
-      if (progress.latest && controller.signal.reason !== FORGET_REASON) remember(slug, progress.latest);
       if (controller.signal.aborted) return;
       console.error('SenkuTools: failed to fetch profile cards', error);
       const widget = widgetFor(slug);
@@ -341,7 +332,7 @@ function show(widget: HTMLElement, slug: string, deps: ProfileBadgeDeps): void {
     return;
   }
   const collection = known.get(slug);
-  if (!collection || !isComplete(collection)) {
+  if (!collection) {
     if (!widget.classList.contains(IDLE)) renderIdle(widget, slug, deps);
     return;
   }

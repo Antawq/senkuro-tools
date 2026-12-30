@@ -1,5 +1,6 @@
 import { ApiError, execute, type Transport } from '../shared/graphql';
-import { delayForPage, USER_CARDS_MAX_PAGES, USER_CARDS_PAGE_SIZE } from '../shared/paging';
+import { createListWalk, type ListWalk, type WalkCursors, type WalkPage } from '../shared/list-walk';
+import { USER_CARDS_PAGE_SIZE, WALK_MAX_ROUNDS } from '../shared/paging';
 
 export interface UserCard {
   slug: string;
@@ -7,82 +8,90 @@ export interface UserCard {
   shard: boolean;
 }
 
-const USER_CARDS =
-  'query UserCards($userId: ID!, $first: Int = 20, $after: String, $orderBy: UserCardOrder!) { userCards(userId: $userId, first: $first, after: $after, orderBy: $orderBy) { pageInfo { hasNextPage endCursor } edges { node { quantity shard card { slug } } } } }';
+export interface FetchOptions {
+  onProgress?: (loaded: number) => void;
+  signal?: AbortSignal;
+}
 
-const ORDER = { field: 'CREATED_AT', direction: 'ASC' } as const;
+const OPERATION = 'UserCards';
+const PART_FILTERS = ['modifier: {include: [0]}, rank: {include: [F]}', 'modifier: {include: [0]}, rank: {exclude: [F]}', 'modifier: {exclude: [0]}'] as const;
+const DIRECTION_BY_END = { head: 'DESC', tail: 'ASC' } as const;
+const ROWS = '{ totalCount pageInfo { hasNextPage endCursor } edges { node { quantity modifier shard card { slug } } } }';
 
 interface UserCardNode {
   quantity?: unknown;
+  modifier?: unknown;
   shard?: unknown;
   card?: { slug?: unknown } | null;
 }
 
-interface PageData {
-  userCards: {
-    pageInfo: { hasNextPage?: boolean; endCursor?: string | null } | null;
-    edges: ({ node: UserCardNode | null } | null)[] | null;
-  } | null;
+interface Connection {
+  totalCount?: unknown;
+  pageInfo?: { hasNextPage?: boolean; endCursor?: string | null } | null;
+  edges?: ({ node: UserCardNode | null } | null)[] | null;
 }
 
-function toCard(node: UserCardNode | null | undefined): UserCard | null {
-  const slug = node?.card?.slug;
-  const quantity = node?.quantity;
-  if (typeof slug !== 'string' || !slug) return null;
-  if (typeof quantity !== 'number' || !Number.isFinite(quantity) || quantity <= 0) return null;
-  return { slug, quantity, shard: node?.shard === true };
+type CollectionAnswer = Partial<Record<string, Connection | null>>;
+
+interface CollectionPart {
+  index: number;
+  filters: string;
+  walk: ListWalk<UserCardNode>;
 }
 
-export interface PageState {
-  cards: UserCard[];
-  after: string | null;
-  pages: number;
+const keyOf = ({ card, modifier }: UserCardNode): string | null =>
+  typeof card?.slug === 'string' && card.slug !== '' ? `${card.slug}:${String(modifier)}` : null;
+
+const listNameOf = (end: keyof WalkCursors, { index }: CollectionPart): string => `${end}${index}`;
+
+const listOf = (part: CollectionPart, end: keyof WalkCursors): string => {
+  const name = listNameOf(end, part);
+  const order = `orderBy: {field: CREATED_AT, direction: ${DIRECTION_BY_END[end]}}`;
+  return `${name}: userCards(userId: $userId, first: ${USER_CARDS_PAGE_SIZE}, after: $${name}, ${order}, ${part.filters}) ${ROWS}`;
+};
+
+function documentOf(parts: readonly CollectionPart[]): string {
+  const cursors = parts.map((part) => `$${listNameOf('head', part)}: String, $${listNameOf('tail', part)}: String`);
+  const lists = parts.map((part) => `${listOf(part, 'head')} ${listOf(part, 'tail')}`);
+  return `query ${OPERATION}($userId: ID!, ${cursors.join(', ')}) { ${lists.join(' ')} }`;
 }
 
-export interface FetchOptions {
-  from?: PageState;
-  onPage?: (state: PageState) => void;
-  signal?: AbortSignal;
+const cursorsOf = (parts: readonly CollectionPart[]): Record<string, string | null> =>
+  Object.fromEntries(
+    parts.flatMap((part) => {
+      const { head, tail } = part.walk.cursors();
+      return [
+        [listNameOf('head', part), head],
+        [listNameOf('tail', part), tail],
+      ];
+    })
+  );
+
+const readPage = (connection: Connection | null | undefined): WalkPage<UserCardNode> => ({
+  rows: (connection?.edges ?? []).flatMap((edge) => edge?.node ?? []),
+  endCursor: connection?.pageInfo?.endCursor ?? null,
+  hasNextPage: connection?.pageInfo?.hasNextPage === true,
+  totalCount: typeof connection?.totalCount === 'number' ? connection.totalCount : null,
+});
+
+function toCard({ card, quantity, shard }: UserCardNode): UserCard | null {
+  if (typeof card?.slug !== 'string' || typeof quantity !== 'number' || !Number.isFinite(quantity) || quantity <= 0) return null;
+  return { slug: card.slug, quantity, shard: shard === true };
 }
 
-const startOf = (from: PageState | undefined): PageState => ({ cards: [...(from?.cards ?? [])], after: from?.after ?? null, pages: from?.pages ?? 0 });
+const loadedCountOf = (parts: readonly CollectionPart[]): number => parts.reduce((total, { walk }) => total + walk.loadedCount(), 0);
 
-const pageCardsOf = (connection: PageData['userCards']): UserCard[] => (connection?.edges ?? []).flatMap((edge) => toCard(edge?.node) ?? []);
-
-function nextAfterOf(connection: PageData['userCards']): string | null {
-  const info = connection?.pageInfo;
-  return info?.hasNextPage && info.endCursor ? info.endCursor : null;
-}
-
-const sleepOf = (transport: Transport | undefined) => transport?.sleep ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
-
-export async function fetchUserCards(
-  token: string | null,
-  userId: string,
-  { from, onPage, signal }: FetchOptions = {},
-  transport?: Transport
-): Promise<UserCard[]> {
-  const start = startOf(from);
-  const cards = start.cards;
-  let after = start.after;
-  const sleep = sleepOf(transport);
-  for (let page = start.pages; page < USER_CARDS_MAX_PAGES; page++) {
-    const data: PageData = await execute<PageData>(
-      token,
-      USER_CARDS,
-      'UserCards',
-      { userId, first: USER_CARDS_PAGE_SIZE, after, orderBy: ORDER },
-      transport,
-      signal
-    );
-    cards.push(...pageCardsOf(data.userCards));
-    after = nextAfterOf(data.userCards);
-    onPage?.({ cards: [...cards], after, pages: page + 1 });
-    if (after === null) return cards;
-    const delay = delayForPage(page);
-    if (delay > 0) await sleep(delay);
+export async function fetchUserCards(userId: string, { onProgress, signal }: FetchOptions = {}, transport?: Transport): Promise<UserCard[]> {
+  const parts = PART_FILTERS.map((filters, index): CollectionPart => ({ index, filters, walk: createListWalk(keyOf) }));
+  let unread = parts;
+  for (let round = 0; round < WALK_MAX_ROUNDS && unread.length > 0; round++) {
+    const answer = await execute<CollectionAnswer>(null, documentOf(unread), OPERATION, { userId, ...cursorsOf(unread) }, transport, signal);
+    for (const part of unread) part.walk.take(readPage(answer[listNameOf('head', part)]), readPage(answer[listNameOf('tail', part)]));
+    onProgress?.(loadedCountOf(parts));
+    unread = unread.filter(({ walk }) => !walk.isDone());
   }
-  throw new ApiError('limit');
+  if (unread.length > 0) throw new ApiError('limit');
+  return parts.flatMap(({ walk }) => walk.rows().flatMap((node) => toCard(node) ?? []));
 }
 
 type StoredCard = [string, number, 0 | 1];

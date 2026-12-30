@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 
 import { APP_MOUNTED_ATTRIBUTE } from '../utils/shared/app-mounted';
+import { answerCollection, type CollectionRequest, type ServedCard } from './helpers/collection-server';
 
 import {
   abortProfileLoading,
@@ -30,20 +31,16 @@ const header = `
   </div>`;
 
 const store = (cards: [string, number, 0 | 1][]) =>
-  fakeBrowser.storage.local.set({ profileCollections: { phaivroh: { at: Date.now(), userId: 'u1', cards, after: null, pages: 1 } } });
+  fakeBrowser.storage.local.set({ profileCollections: { phaivroh: { at: Date.now(), userId: 'u1', cards } } });
 
 const reply = (data: unknown) => new Response(JSON.stringify({ data }), { status: 200, headers: { 'content-type': 'application/json' } });
 
-const cardsPage = (slugs: string[], next: string | null) =>
-  reply({
-    userCards: {
-      pageInfo: { hasNextPage: next !== null, endCursor: next },
-      edges: slugs.map((slug) => ({ node: { quantity: 1, shard: false, card: { slug } } })),
-    },
-  });
+const bodyOf = (init?: RequestInit) => JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as CollectionRequest;
 
-const bodyOf = (init?: RequestInit) =>
-  JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as { operationName?: string; variables?: { after?: string | null } };
+const cardsReply = (init: RequestInit | undefined, slugs: string[], pageSize?: number) => {
+  const cards = slugs.map((slug): ServedCard => ({ slug, rank: slug.slice(-1).toUpperCase() }));
+  return reply(answerCollection(bodyOf(init), cards, pageSize).data);
+};
 
 const operationOf = (init?: RequestInit) => bodyOf(init).operationName;
 
@@ -74,11 +71,12 @@ const openTrade = () => {
 describe('profile-dom', () => {
   let fetchMock: Mock<typeof fetch>;
 
-  const asked = () => fetchMock.mock.calls.map(([, init]) => [operationOf(init), bodyOf(init).variables?.after ?? null]);
+  const asked = () => fetchMock.mock.calls.map(([, init]) => operationOf(init));
   const value = () => widget()?.querySelector('.senkuro-f-value')?.textContent;
 
   beforeEach(() => {
     fakeBrowser.reset();
+    window.localStorage.clear();
     document.body.innerHTML = '';
     document.documentElement.setAttribute(APP_MOUNTED_ATTRIBUTE, '');
     fetchMock = vi.fn<typeof fetch>(() => Promise.resolve(reply({ user: null })));
@@ -159,7 +157,7 @@ describe('profile-dom', () => {
       let cardsAsked = 0;
       fetchMock.mockImplementation((_input: unknown, init?: RequestInit) => {
         if (operationOf(init) === 'User') return Promise.resolve(reply({ user: { id: 'u1', name: 'phaivroh' } }));
-        return ++cardsAsked === 1 ? Promise.resolve(cardsPage(['luffy-s'], 'c1')) : hangsUntilAborted(init);
+        return ++cardsAsked === 1 ? Promise.resolve(cardsReply(init, ['luffy-s', 'nami-a', 'zoro-r'], 1)) : hangsUntilAborted(init);
       });
       await draw();
       (widget() as HTMLElement).click();
@@ -399,7 +397,7 @@ describe('profile-dom', () => {
       window.history.pushState({}, '', '/users/phaivroh');
       document.body.innerHTML = header;
       fetchMock.mockImplementation((_input: unknown, init?: RequestInit) =>
-        Promise.resolve(operationOf(init) === 'User' ? reply({ user: { id: 'u1', name: 'phaivroh' } }) : cardsPage(['luffy-s'], null))
+        Promise.resolve(operationOf(init) === 'User' ? reply({ user: { id: 'u1', name: 'phaivroh' } }) : cardsReply(init, ['luffy-s']))
       );
       await draw();
       const button = widget()?.querySelector('button') as HTMLButtonElement;
@@ -449,12 +447,12 @@ describe('profile-dom', () => {
         operationOf(init) === 'User'
           ? Promise.resolve(reply({ user: { id: 'u1', name: 'phaivroh' } }))
           : new Promise<Response>((resolve) => {
-              release = () => resolve(cardsPage(['luffy-s'], null));
+              release = () => resolve(cardsReply(init, ['luffy-s']));
             })
       );
       await draw();
       (widget() as HTMLElement).click();
-      await until(() => asked().some(([operation]) => operation === 'UserCards'));
+      await until(() => asked().includes('UserCards'));
       removeProfileBadge();
       await draw();
       expect(widget()?.textContent).toContain('Считаем F...');
@@ -472,7 +470,7 @@ describe('profile-dom', () => {
       expect(widget()?.textContent).toContain('ошибка (повторить)');
 
       fetchMock.mockImplementation((_input: unknown, init?: RequestInit) =>
-        Promise.resolve(operationOf(init) === 'User' ? reply({ user: { id: 'u1', name: 'phaivroh' } }) : cardsPage(['luffy-s'], null))
+        Promise.resolve(operationOf(init) === 'User' ? reply({ user: { id: 'u1', name: 'phaivroh' } }) : cardsReply(init, ['luffy-s']))
       );
       (widget() as HTMLElement).click();
       await until(() => value() !== undefined);
@@ -509,7 +507,7 @@ describe('profile-dom', () => {
         );
         await draw();
         (widget() as HTMLElement).click();
-        await until(() => asked().some(([operation]) => operation === 'UserCards'));
+        await until(() => asked().includes('UserCards'));
         expect(widget()?.textContent).toContain('Считаем F...');
 
         openTrade();
@@ -525,7 +523,7 @@ describe('profile-dom', () => {
         );
         await draw();
         (widget() as HTMLElement).click();
-        await until(() => asked().some(([operation]) => operation === 'UserCards'));
+        await until(() => asked().includes('UserCards'));
         const modal = openTrade();
         updateProfileBadge({ db, valuation: plain });
         await settle();
@@ -540,16 +538,15 @@ describe('profile-dom', () => {
         expect(fetchMock.mock.calls.length).toBeGreaterThan(calls);
       });
 
-      it('continues from the last page it got once the window is gone', async () => {
-        let secondPage = 0;
+      it('counts again from the start once the window is gone', async () => {
+        let cardsAsked = 0;
         fetchMock.mockImplementation((_input: unknown, init?: RequestInit) => {
           if (operationOf(init) === 'User') return Promise.resolve(reply({ user: { id: 'u1', name: 'phaivroh' } }));
-          if (!bodyOf(init).variables?.after) return Promise.resolve(cardsPage(['luffy-s'], 'c1'));
-          return ++secondPage === 1 ? hangsUntilAborted(init) : Promise.resolve(cardsPage(['soran-f'], null));
+          return ++cardsAsked === 1 ? hangsUntilAborted(init) : Promise.resolve(cardsReply(init, ['luffy-s', 'soran-f']));
         });
         await draw();
         (widget() as HTMLElement).click();
-        await until(() => secondPage === 1);
+        await until(() => cardsAsked === 1);
         const modal = openTrade();
         updateProfileBadge({ db, valuation: plain });
         await settle();
@@ -558,23 +555,17 @@ describe('profile-dom', () => {
         (widget() as HTMLElement).click();
         await until(() => value() !== undefined);
         expect(value()).toBe('487F');
-        expect(asked()).toEqual([
-          ['User', null],
-          ['UserCards', null],
-          ['UserCards', 'c1'],
-          ['UserCards', 'c1'],
-        ]);
+        expect(asked()).toEqual(['User', 'UserCards', 'User', 'UserCards']);
       });
     });
 
-    it('keeps the pages it got when the site refuses and continues from them on the next click', async () => {
+    it('offers another try when the site refuses, and counts on the next click', async () => {
       window.history.pushState({}, '', '/users/phaivroh');
       document.body.innerHTML = header;
-      let secondPage = 0;
+      let cardsAsked = 0;
       fetchMock.mockImplementation((_input: unknown, init?: RequestInit) => {
         if (operationOf(init) === 'User') return Promise.resolve(reply({ user: { id: 'u1', name: 'phaivroh' } }));
-        if (!bodyOf(init).variables?.after) return Promise.resolve(cardsPage(['luffy-s'], 'c1'));
-        return Promise.resolve(++secondPage === 1 ? new Response('', { status: 429, headers: { 'retry-after': '120' } }) : cardsPage(['soran-f'], null));
+        return Promise.resolve(++cardsAsked === 1 ? new Response('', { status: 500 }) : cardsReply(init, ['luffy-s', 'soran-f']));
       });
       await draw();
       (widget() as HTMLElement).click();
@@ -584,12 +575,6 @@ describe('profile-dom', () => {
       (widget() as HTMLElement).click();
       await until(() => value() !== undefined);
       expect(value()).toBe('487F');
-      expect(asked()).toEqual([
-        ['User', null],
-        ['UserCards', null],
-        ['UserCards', 'c1'],
-        ['UserCards', 'c1'],
-      ]);
     });
 
     it('counts from scratch when asked to refresh and stores the new cards', async () => {
@@ -600,15 +585,12 @@ describe('profile-dom', () => {
       expect(value()).toBe('486F');
 
       fetchMock.mockImplementation((_input: unknown, init?: RequestInit) =>
-        Promise.resolve(operationOf(init) === 'User' ? reply({ user: { id: 'u1', name: 'phaivroh' } }) : cardsPage(['soran-f'], null))
+        Promise.resolve(operationOf(init) === 'User' ? reply({ user: { id: 'u1', name: 'phaivroh' } }) : cardsReply(init, ['soran-f']))
       );
       (widget()?.querySelector('.senkuro-popover-refresh') as HTMLElement).click();
       await until(() => value() === '1F');
       expect(value()).toBe('1F');
-      expect(asked()).toEqual([
-        ['User', null],
-        ['UserCards', null],
-      ]);
+      expect(asked()).toEqual(['User', 'UserCards']);
       await settle();
       const { profileCollections } = await fakeBrowser.storage.local.get('profileCollections');
       expect((profileCollections as Record<string, { cards: unknown }>).phaivroh?.cards).toEqual([['soran-f', 1, 0]]);

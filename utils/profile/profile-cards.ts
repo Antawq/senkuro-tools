@@ -30,7 +30,7 @@ export async function fetchProfileUser(slug: string, transport?: Transport, sign
 }
 
 export const fetchProfileCards = (userId: string, options?: FetchOptions, transport?: Transport): Promise<UserCard[]> =>
-  fetchUserCards(null, userId, options, transport);
+  fetchUserCards(userId, options, transport);
 
 const sumQuantity = (cards: UserCard[]): number => cards.reduce((total, card) => total + card.quantity, 0);
 

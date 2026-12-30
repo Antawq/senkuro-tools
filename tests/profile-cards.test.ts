@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { UserCard } from '../utils/profile/user-cards';
 import { calculateProfileValue, extractProfileSlug, fetchProfileCards, fetchProfileUser } from '../utils/profile/profile-cards';
+import { answerCollection, type CollectionRequest, type ServedCard } from './helpers/collection-server';
 
 const plain = { commission: false, valueBySplit: false, valueBasis: 'bank' as const, excludeShards: false };
 
@@ -70,42 +71,30 @@ describe('profile-cards', () => {
   });
 
   describe('fetchProfileCards', () => {
-    it('fetches and flattens user card pages', async () => {
-      let page = 0;
+    it('reads the whole collection of the profile and tells how far it is', async () => {
+      const served: ServedCard[] = [
+        { slug: 'soran-f', quantity: 2 },
+        { slug: 'luffy-s', rank: 'S' },
+        { slug: 'nami-d', rank: 'D', modifier: 1, shard: true },
+      ];
       const mockTransport = {
-        fetch: () => {
-          page++;
-          const data =
-            page === 1
-              ? {
-                  userCards: {
-                    pageInfo: { hasNextPage: true, endCursor: 'cur-1' },
-                    edges: [
-                      { node: { quantity: 2, shard: false, card: { slug: 'soran-f' } } },
-                      { node: { quantity: 1, shard: true, card: { slug: 'nami-d' } } },
-                    ],
-                  },
-                }
-              : {
-                  userCards: {
-                    pageInfo: { hasNextPage: false, endCursor: null },
-                    edges: [{ node: { quantity: 1, shard: false, card: { slug: 'luffy-s' } } }],
-                  },
-                };
-          return Promise.resolve(new Response(JSON.stringify({ data }), { status: 200, headers: { 'content-type': 'application/json' } }));
+        fetch: (_url: RequestInfo | URL, init?: RequestInit) => {
+          const request = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as CollectionRequest;
+          return Promise.resolve(new Response(JSON.stringify(answerCollection(request, served))));
         },
         sleep: () => Promise.resolve(),
         random: () => 0,
       };
 
       const progress: number[] = [];
-      const cards = await fetchProfileCards('usr-99', { onPage: ({ cards: loaded }) => progress.push(loaded.length) }, mockTransport);
+      const cards = await fetchProfileCards('usr-99', { onProgress: (loaded) => progress.push(loaded) }, mockTransport);
 
-      expect(cards).toHaveLength(3);
-      expect(cards[0]).toEqual({ slug: 'soran-f', quantity: 2, shard: false });
-      expect(cards[1]).toEqual({ slug: 'nami-d', quantity: 1, shard: true });
-      expect(cards[2]).toEqual({ slug: 'luffy-s', quantity: 1, shard: false });
-      expect(progress).toEqual([2, 3]);
+      expect(cards).toEqual([
+        { slug: 'soran-f', quantity: 2, shard: false },
+        { slug: 'luffy-s', quantity: 1, shard: false },
+        { slug: 'nami-d', quantity: 1, shard: true },
+      ]);
+      expect(progress).toEqual([3]);
     });
   });
 
