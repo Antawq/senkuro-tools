@@ -295,6 +295,40 @@ describe('installCapture', () => {
     log.mockRestore();
   });
 
+  const countingPage = (fetchImpl: Fetch) => {
+    const win = new Window({ url: 'https://senkuro.me/notifications/all' });
+    win.fetch = fetchImpl as unknown as typeof win.fetch;
+    const ledger = { note: vi.fn(), noteFailure: vi.fn(), close: vi.fn(), waitMs: () => 0 };
+    installCapture(win as unknown as Parameters<typeof installCapture>[0], ledger);
+    return { win, ledger };
+  };
+
+  it('counts every API request of the page and no other', async () => {
+    const { win, ledger } = countingPage(() => Promise.resolve(answer()));
+    await win.fetch('https://api.senkuro.me/graphql', { method: 'POST' });
+    await win.fetch('https://senkuro.me/assets/data.json');
+    expect(ledger.note).toHaveBeenCalledTimes(1);
+    expect(ledger.close).not.toHaveBeenCalled();
+    await win.happyDOM.close();
+  });
+
+  it('closes the ledger when the API refuses with a 429', async () => {
+    const { win, ledger } = countingPage(() => Promise.resolve(new Response('', { status: 429 })));
+    expect((await win.fetch('https://api.senkuro.me/graphql', { method: 'POST' })).status).toBe(429);
+    expect(ledger.close).toHaveBeenCalledTimes(1);
+    await win.happyDOM.close();
+  });
+
+  it('tells the ledger about an unreadable answer but not about a request the site cancelled, and passes both on', async () => {
+    const refusals = [new TypeError('Failed to fetch'), new DOMException('cancelled', 'AbortError')];
+    const { win, ledger } = countingPage(() => Promise.reject(refusals.shift()));
+    await expect(win.fetch('https://api.senkuro.me/graphql', { method: 'POST' })).rejects.toThrow('Failed to fetch');
+    expect(ledger.noteFailure).toHaveBeenCalledTimes(1);
+    await expect(win.fetch('https://api.senkuro.me/graphql', { method: 'POST' })).rejects.toThrow('cancelled');
+    expect(ledger.noteFailure).toHaveBeenCalledTimes(1);
+    await win.happyDOM.close();
+  });
+
   it('leaves other requests alone', async () => {
     const { win, seen } = page(() => Promise.resolve(new Response(JSON.stringify({ cardTrade: trade }))));
     await (await win.fetch('https://senkuro.me/assets/data.json')).json();

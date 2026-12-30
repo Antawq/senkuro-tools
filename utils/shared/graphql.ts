@@ -1,4 +1,5 @@
 import { PRIMARY_DOMAIN } from './hosts';
+import { createPageLedger, type RequestLedger } from './request-ledger';
 import { MS_PER_SECOND } from './time';
 
 export const API_ENDPOINT = `https://api.${PRIMARY_DOMAIN}/graphql`;
@@ -38,12 +39,19 @@ export interface Transport {
   sleep: (ms: number) => Promise<void>;
   random: () => number;
   endpoint?: string;
+  ledger?: RequestLedger;
 }
 
+const pageLedger = createPageLedger();
+
 const browserTransport: Transport = {
-  fetch: (input, init) => fetch(input, init),
+  fetch: (input, init) => {
+    pageLedger.note();
+    return fetch(input, init);
+  },
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   random: Math.random,
+  ledger: pageLedger,
 };
 
 export type Variables = Readonly<Record<string, unknown>>;
@@ -51,11 +59,17 @@ export type Variables = Readonly<Record<string, unknown>>;
 const backoffMs = (attempt: number, random: () => number): number =>
   Math.min(BASE_DELAY_MS * BACKOFF_FACTOR ** (attempt - 1), MAX_WAIT_MS) * (1 + random() * JITTER);
 
-const retryDelayMs = (response: Response, attempt: number, random: () => number): number => {
+const retryDelayMs = (response: Response, attempt: number, { random, ledger }: Transport): number => {
   const header = response.headers.get('retry-after');
   if (header && /^\d+$/.test(header)) return Number(header) * MS_PER_SECOND;
-  return response.status === HTTP_TOO_MANY_REQUESTS ? Number.POSITIVE_INFINITY : backoffMs(attempt, random);
+  if (response.status !== HTTP_TOO_MANY_REQUESTS) return backoffMs(attempt, random);
+  return ledger ? 0 : Number.POSITIVE_INFINITY;
 };
+
+async function waitForTurn({ ledger, sleep }: Transport, signal: AbortSignal | undefined): Promise<void> {
+  if (!ledger) return;
+  for (let waitMs = ledger.waitMs(); waitMs > 0 && !signal?.aborted; waitMs = ledger.waitMs()) await sleep(waitMs);
+}
 
 const isUnauthorizedEntry = (entry: unknown): boolean => {
   const code = (entry as { extensions?: { code?: unknown } } | null)?.extensions?.code;
@@ -97,6 +111,7 @@ export async function execute<T>(
   const body = JSON.stringify({ query: document, operationName, variables });
   const headers: Record<string, string> = { ...JSON_HEADERS, ...(token ? { authorization: `Bearer ${token}` } : {}) };
   for (let attempt = 1; ; attempt++) {
+    await waitForTurn(transport, signal);
     if (signal?.aborted) throw new ApiError('network');
     let response: Response;
     try {
@@ -111,13 +126,15 @@ export async function execute<T>(
       });
     } catch {
       if (signal?.aborted) throw new ApiError('network');
+      transport.ledger?.noteFailure();
       if (attempt >= MAX_ATTEMPTS) throw new ApiError('network');
       await transport.sleep(backoffMs(attempt, transport.random));
       continue;
     }
     if (response.type === 'opaqueredirect' || isRedirect(response.status)) throw new ApiError('redirect', response.status || null);
+    if (response.status === HTTP_TOO_MANY_REQUESTS) transport.ledger?.close();
     if (RETRIED_STATUSES.has(response.status) && attempt < MAX_ATTEMPTS) {
-      const wait = retryDelayMs(response, attempt, transport.random);
+      const wait = retryDelayMs(response, attempt, transport);
       if (wait <= MAX_WAIT_MS) {
         response.body?.cancel().catch(() => undefined);
         await transport.sleep(wait);

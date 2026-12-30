@@ -3,6 +3,7 @@ import { isGraphqlRequest, isStreamed } from './graphql-request';
 import { claimPage } from '../shared/page-claim';
 import { parseJson } from '../shared/json';
 import type { PageWindow } from '../shared/page-window';
+import type { RequestLedger } from '../shared/request-ledger';
 import type { CardRef } from '../shared/trade-value';
 
 export const TRADES_EVENT = 'senkutools:trades';
@@ -163,7 +164,22 @@ export function createTradeStore(): TradeStore {
   };
 }
 
-export function installCapture(win: CapturingWindow): void {
+const HTTP_TOO_MANY_REQUESTS = 429;
+
+const isCancelled = (error: unknown): boolean => (error as { name?: unknown } | null)?.name === 'AbortError';
+
+function noteOutcome(pending: Promise<Response>, ledger: RequestLedger): void {
+  pending.then(
+    (response) => {
+      if (response.status === HTTP_TOO_MANY_REQUESTS) ledger.close();
+    },
+    (error: unknown) => {
+      if (!isCancelled(error)) ledger.noteFailure();
+    }
+  );
+}
+
+export function installCapture(win: CapturingWindow, ledger?: RequestLedger): void {
   if (!claimPage(win, 'trade-capture')) return;
   const debug = debugLogger(win);
   const store = createTradeStore();
@@ -191,8 +207,11 @@ export function installCapture(win: CapturingWindow): void {
 
   const nativeFetch = win.fetch.bind(win);
   win.fetch = (...args: Parameters<typeof fetch>) => {
+    const isApiRequest = isGraphqlRequest(args[0], win.location.href);
+    if (isApiRequest) ledger?.note();
     const pending = nativeFetch(...args);
-    if (!isGraphqlRequest(args[0], win.location.href)) return pending;
+    if (!isApiRequest) return pending;
+    if (ledger) noteOutcome(pending, ledger);
     return pending.then(async (response) => {
       const type = response.headers.get('content-type') ?? '';
       debug('graphql answer', { status: response.status, type, streamed: isStreamed(response) });

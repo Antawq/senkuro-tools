@@ -4,6 +4,7 @@ import { debugLogger } from '../shared/debug';
 import type { Transport } from '../shared/graphql';
 import type { ListScope } from '../shared/list-scope';
 import type { PageWindow } from '../shared/page-window';
+import { createPageLedger } from '../shared/request-ledger';
 import { PRICE_VIEW_ATTRIBUTE, PRICE_VIEW_PROTOCOL, priceOrderSignal, priceRowsSignal, priceStateSignal, priceViewSignal } from '../shared/price-signal';
 import { GUARD_ATTRIBUTE, GUARD_READY, refreshRequestSignal, refreshResultSignal, type RefreshOutcome } from '../shared/refresh-signal';
 import { listScopeOf, type Variables } from './list-families';
@@ -77,6 +78,7 @@ function crawlForView(guard: Guard, ...[operation, report, signal]: Parameters<V
     sleep: guard.sleep,
     random: Math.random,
     endpoint: url,
+    ledger: createPageLedger(),
   };
   return crawlList({ text: crawlDocument.text, variables, transport, signal, onProgress: report }).then((crawled) => {
     if (canReuseCache && !signal.aborted && guard.cache?.mutationEpoch() === startedEpoch) {

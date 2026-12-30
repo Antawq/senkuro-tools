@@ -109,6 +109,51 @@ describe('execute', () => {
     expect(calls).toHaveLength(1);
   });
 
+  const ledgerOf = (waits: number[]) => ({ note: vi.fn(), noteFailure: vi.fn(), close: vi.fn(), waitMs: vi.fn(() => waits.shift() ?? 0) });
+
+  it('waits for its turn before every attempt when the transport keeps a ledger', async () => {
+    const { transport, calls, sleeps } = transportOf([reply('', 503), reply({ data: { ok: true } })]);
+    await execute(null, 'query Q { ok }', 'Q', {}, { ...transport, ledger: ledgerOf([300, 40, 0, 700]) });
+    expect(calls).toHaveLength(2);
+    expect(sleeps).toEqual([300, 40, 500, 700]);
+  });
+
+  it('sends nothing when it is told to stop while it waits for its turn', async () => {
+    const controller = new AbortController();
+    const { transport, calls } = transportOf([reply({ data: { ok: true } })]);
+    const sleep = () => Promise.resolve(controller.abort());
+    const asked = execute(null, 'query Q { ok }', 'Q', {}, { ...transport, sleep, ledger: ledgerOf([300]) }, controller.signal);
+    expect(await failure(asked)).toMatchObject({ failure: 'network' });
+    expect(calls).toHaveLength(0);
+  });
+
+  it('closes the ledger at a 429 and asks again in its turn', async () => {
+    const { transport, calls, sleeps } = transportOf([reply('', 429), reply({ data: { ok: true } })]);
+    const ledger = ledgerOf([0, 10_500]);
+    expect(await execute(null, 'query Q { ok }', 'Q', {}, { ...transport, ledger })).toEqual({ ok: true });
+    expect(ledger.close).toHaveBeenCalledTimes(1);
+    expect(calls).toHaveLength(2);
+    expect(sleeps.filter((delayMs) => delayMs > 0)).toEqual([10_500]);
+  });
+
+  it('tells the ledger about an answer it could not read', async () => {
+    const { transport } = transportOf([new TypeError('Failed to fetch'), reply({ data: { ok: true } })]);
+    const ledger = ledgerOf([]);
+    await execute(null, 'query Q { ok }', 'Q', {}, { ...transport, ledger });
+    expect(ledger.noteFailure).toHaveBeenCalledTimes(1);
+    expect(ledger.close).not.toHaveBeenCalled();
+  });
+
+  it('counts the requests of the content script in the storage of the page', async () => {
+    window.localStorage.clear();
+    vi.stubGlobal('fetch', () => Promise.resolve(reply({ data: { ok: true } })));
+    await execute(null, 'query Q { ok }', 'Q', {});
+    vi.unstubAllGlobals();
+    const kept = JSON.parse(window.localStorage.getItem('senkutools:requests') ?? '{}') as { sentAt?: number[] };
+    expect(kept.sentAt).toHaveLength(1);
+    window.localStorage.clear();
+  });
+
   it('retries a network error and then reports it', async () => {
     const recovered = run([new TypeError('Failed to fetch'), reply({ data: { ok: true } })]);
     expect(await recovered.result).toEqual({ ok: true });
