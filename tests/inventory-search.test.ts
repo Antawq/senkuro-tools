@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { APP_MOUNTED_ATTRIBUTE } from '../utils/shared/app-mounted';
+import type { ListChange } from '../utils/shared/list-filters';
 import { LIST_VIEW_ATTRIBUTE, LIST_VIEW_PROTOCOL } from '../utils/shared/list-signal';
 import { GUARD_ATTRIBUTE, GUARD_READY } from '../utils/shared/refresh-signal';
 import { failInventorySearch, resetInventorySearchState, SEARCH_CLASS, syncInventorySearch } from '../utils/profile/inventory-search';
@@ -38,10 +39,8 @@ const openPage = (path: string, html = CARDS_BODY_HTML) => {
   document.body.innerHTML = html;
 };
 
-const search = vi.fn<(toolbar: Element, query: string) => void>();
-const enter = vi.fn<(toolbar: Element) => void>();
-const leave = vi.fn<(toolbar: Element) => void>();
-const sync = () => syncInventorySearch(document, { search, enter, leave });
+const changeList = vi.fn<(toolbar: Element, change: ListChange) => void>();
+const sync = () => syncInventorySearch(document, changeList);
 const control = () => document.querySelector<HTMLElement>(`.${SEARCH_CLASS}`);
 const input = () => document.querySelector<HTMLInputElement>(`.${SEARCH_CLASS}__input`) as HTMLInputElement;
 const clear = () => document.querySelector<HTMLButtonElement>(`.${SEARCH_CLASS}__clear`) as HTMLButtonElement;
@@ -55,7 +54,7 @@ const type = (text: string) => {
 };
 
 beforeEach(() => {
-  search.mockClear();
+  changeList.mockClear();
   resetInventorySearchState();
   markPage(READY_MARKS);
   openPage('/users/phaivroh/cards');
@@ -78,10 +77,10 @@ describe('the search of the cards page', () => {
   it('asks the list for what is typed, and for the whole list when it is cleared', () => {
     sync();
     type('фели');
-    expect(search).toHaveBeenLastCalledWith(gridToolbar(), 'фели');
+    expect(changeList).toHaveBeenLastCalledWith(gridToolbar(), { search: 'фели' });
     expect(clear().hidden).toBe(false);
     clear().click();
-    expect(search).toHaveBeenLastCalledWith(gridToolbar(), '');
+    expect(changeList).toHaveBeenCalledWith(gridToolbar(), { search: '' });
     expect(input().value).toBe('');
     expect(clear().hidden).toBe(true);
     expect(document.activeElement).toBe(input());
@@ -90,9 +89,9 @@ describe('the search of the cards page', () => {
   it('tells the list when the field is entered and left', () => {
     sync();
     input().focus();
-    expect(enter).toHaveBeenLastCalledWith(gridToolbar());
+    expect(changeList).toHaveBeenLastCalledWith(gridToolbar(), { isSearchEntered: true });
     input().blur();
-    expect(leave).toHaveBeenLastCalledWith(gridToolbar());
+    expect(changeList).toHaveBeenLastCalledWith(gridToolbar(), { isSearchEntered: false });
   });
 
   it('is cleared by Escape, and an empty field lets Escape through', () => {
@@ -111,10 +110,10 @@ describe('the search of the cards page', () => {
     sync();
     type('фели');
     openPage('/users/phaivroh/cards');
-    search.mockClear();
+    changeList.mockClear();
     sync();
     expect(input().value).toBe('фели');
-    expect(search).toHaveBeenLastCalledWith(gridToolbar(), 'фели');
+    expect(changeList).toHaveBeenLastCalledWith(gridToolbar(), { search: 'фели' });
   });
 
   it('starts empty on the cards of another person', () => {
@@ -123,7 +122,7 @@ describe('the search of the cards page', () => {
     openPage('/users/chu/cards');
     sync();
     expect(input().value).toBe('');
-    expect(search).toHaveBeenLastCalledWith(gridToolbar(), '');
+    expect(changeList).toHaveBeenLastCalledWith(gridToolbar(), { search: '' });
   });
 
   it('offers to try again after a failure, and does not ask by itself until then', () => {
@@ -133,11 +132,11 @@ describe('the search of the cards page', () => {
     failInventorySearch(gridToolbar());
     expect(retry().hidden).toBe(false);
     expect(input().getAttribute('aria-invalid')).toBe('true');
-    search.mockClear();
+    changeList.mockClear();
     sync();
-    expect(search).toHaveBeenLastCalledWith(gridToolbar(), '');
+    expect(changeList).toHaveBeenLastCalledWith(gridToolbar(), { search: null });
     retry().click();
-    expect(search).toHaveBeenLastCalledWith(gridToolbar(), 'фели');
+    expect(changeList).toHaveBeenLastCalledWith(gridToolbar(), { search: 'фели' });
     expect(retry().hidden).toBe(true);
     expect(input().hasAttribute('aria-invalid')).toBe(false);
   });
@@ -150,7 +149,7 @@ describe('the search of the cards page', () => {
     failInventorySearch(gridToolbar());
     type('фелис');
     expect(retry().hidden).toBe(true);
-    expect(search).toHaveBeenLastCalledWith(gridToolbar(), 'фелис');
+    expect(changeList).toHaveBeenLastCalledWith(gridToolbar(), { search: 'фелис' });
   });
 
   it.each([
@@ -176,7 +175,7 @@ describe('the search of the deck builder', () => {
     sync();
     expect(deckToolbar().lastElementChild).toBe(control());
     type('саске');
-    expect(search).toHaveBeenLastCalledWith(deckToolbar(), 'саске');
+    expect(changeList).toHaveBeenLastCalledWith(deckToolbar(), { search: 'саске' });
   });
 
   it('leaves with the card list', () => {

@@ -2,14 +2,14 @@ import { isListScope, type ListScope } from './list-scope';
 import { defineSignal } from './signal';
 
 export const LIST_VIEW_ATTRIBUTE = 'data-senkutools-price-view';
-export const LIST_VIEW_PROTOCOL = 2;
+export const LIST_VIEW_PROTOCOL = 3;
 
 export const canLeaveRowsOut = (pageDocument: Document): boolean =>
   Number(pageDocument.documentElement.getAttribute(LIST_VIEW_ATTRIBUTE)) >= LIST_VIEW_PROTOCOL;
 
-export type ListStateName = 'loading' | 'ready' | 'unavailable' | 'failed';
+export type ListStateName = 'loading' | 'unavailable' | 'failed';
 
-const STATE_NAMES: readonly unknown[] = ['loading', 'ready', 'unavailable', 'failed'];
+const STATE_NAMES: readonly unknown[] = ['loading', 'unavailable', 'failed'];
 
 export type ViewSort = 'price' | 'site';
 
@@ -21,15 +21,24 @@ export interface ListState {
   total: number | null;
 }
 
+export interface RowFacts {
+  slug: string | null;
+  names: string | null;
+  isShard: boolean;
+  isLocked: boolean;
+}
+
 export interface ListRows {
   viewId: number;
-  slugs: (string | null)[];
-  names: (string | null)[];
+  head: RowFacts[];
+  tail: RowFacts[];
+  isWhole: boolean;
 }
 
 export interface ListOrder {
   viewId: number;
   revision: number;
+  isContinued: boolean;
   descending: number[];
   ascending: number[];
 }
@@ -54,13 +63,16 @@ export interface ScopedOrder extends ListOrder {
 
 const isCount = (candidate: unknown): candidate is number => typeof candidate === 'number' && Number.isSafeInteger(candidate) && candidate >= 0;
 
-const isCountList = (candidate: unknown): candidate is number[] => Array.isArray(candidate) && candidate.every(isCount);
+const isIndexList = (candidate: unknown): candidate is number[] => Array.isArray(candidate) && candidate.every(Number.isSafeInteger);
 
-const isTextList = (candidate: unknown): candidate is (string | null)[] =>
-  Array.isArray(candidate) && candidate.every((text) => text === null || typeof text === 'string');
+const isTextOrNull = (candidate: unknown): boolean => candidate === null || typeof candidate === 'string';
 
-const namesFor = (slugs: readonly unknown[], names: unknown): (string | null)[] =>
-  isTextList(names) && names.length === slugs.length ? names : slugs.map(() => null);
+const isRowFacts = (candidate: unknown): boolean => {
+  const { slug, names, isShard, isLocked } = (candidate ?? {}) as Partial<RowFacts>;
+  return isTextOrNull(slug) && isTextOrNull(names) && typeof isShard === 'boolean' && typeof isLocked === 'boolean';
+};
+
+const isRowFactsList = (candidate: unknown): candidate is RowFacts[] => Array.isArray(candidate) && candidate.every(isRowFacts);
 
 export const listViewSignal = defineSignal<ListSwitch>('senkutools:price-view', ({ scope, isOn, sort }) =>
   isListScope(scope) && typeof isOn === 'boolean' && VIEW_SORTS.includes(sort) ? { scope, isOn, sort: sort as ViewSort } : null
@@ -72,12 +84,14 @@ export const listStateSignal = defineSignal<ScopedState>('senkutools:price-state
     : null
 );
 
-export const listRowsSignal = defineSignal<ScopedRows>('senkutools:price-rows', ({ scope, viewId, slugs, names }) =>
-  isListScope(scope) && isCount(viewId) && isTextList(slugs) ? { scope, viewId, slugs, names: namesFor(slugs, names) } : null
+export const listRowsSignal = defineSignal<ScopedRows>('senkutools:price-rows', ({ scope, viewId, head, tail, isWhole }) =>
+  isListScope(scope) && isCount(viewId) && isRowFactsList(head) && isRowFactsList(tail) && typeof isWhole === 'boolean'
+    ? { scope, viewId, head, tail, isWhole }
+    : null
 );
 
-export const listOrderSignal = defineSignal<ScopedOrder>('senkutools:price-order', ({ scope, viewId, revision, descending, ascending }) =>
-  isListScope(scope) && isCount(viewId) && isCount(revision) && isCountList(descending) && isCountList(ascending)
-    ? { scope, viewId, revision, descending, ascending }
+export const listOrderSignal = defineSignal<ScopedOrder>('senkutools:price-order', ({ scope, viewId, revision, isContinued, descending, ascending }) =>
+  isListScope(scope) && isCount(viewId) && isCount(revision) && typeof isContinued === 'boolean' && isIndexList(descending) && isIndexList(ascending)
+    ? { scope, viewId, revision, isContinued, descending, ascending }
     : null
 );

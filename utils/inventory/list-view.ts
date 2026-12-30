@@ -1,10 +1,10 @@
 import { getOperationName, makeOperation, type Operation, type OperationResult } from '@urql/core';
 
 import type { ListScope } from '../shared/list-scope';
-import type { ListOrder, ListRows, ListState, ViewSort } from '../shared/list-signal';
+import type { ListOrder, ListRows, ListState, RowFacts, ViewSort } from '../shared/list-signal';
 import { isForgeSuccess, patchRowsAfterForge, patchRowsAfterLock, readForgeChange, readLockChange } from './inventory-patch';
+import { namesOf, slugOf, type ListPart, type Row } from './list-crawl';
 import { listScopeOf, type Variables } from './list-families';
-import { DEFAULT_CONNECTION_TYPE, DEFAULT_PAGE_INFO_TYPE, namesOf, slugOf, type CrawledList, type Row } from './list-crawl';
 import { createPrivateCursor, hasPrivateCursor, readCursor, realVariablesOf, variableNamesOf, viewKeyOf } from './view-cursor';
 
 const LOCK_MUTATION = 'bulkUpdateUserCardLock';
@@ -12,14 +12,15 @@ const FORGE_MUTATION = 'forgeCards';
 const ACCEPTING_MUTATIONS = ['acceptCardTrade', 'acceptCardOffer'];
 const REBUILDING_MUTATIONS = ['restoreForge', 'openCardPack', 'bulkChooseCardPackOpen', 'claimCardDrop'];
 const FLAGGED_MUTATIONS = [...ACCEPTING_MUTATIONS, LOCK_MUTATION];
+const SHARD_MODIFIER = 1;
 
-export interface ViewList extends CrawledList {
+export interface ViewPart extends ListPart {
   pageSize: number;
 }
 
 export interface ViewHost {
   isReady: () => boolean;
-  crawl: (operation: Operation, report: (loaded: number, total: number | null) => void, signal: AbortSignal) => Promise<ViewList | null>;
+  crawl: (operation: Operation, take: (part: ViewPart) => void, signal: AbortSignal) => Promise<boolean>;
   redrive: (operation: Operation) => void;
   publishState: (state: ListState) => void;
   publishRows: (rows: ListRows) => void;
@@ -62,48 +63,26 @@ interface Orders {
   ascending: number[];
 }
 
+type PageShape = Pick<ViewPart, 'pageSize' | 'connectionType' | 'pageInfoType'>;
+
 interface View {
   id: number;
   key: string;
   names: string;
-  userId: unknown;
-  crawled: Variables;
-  phase: 'crawling' | 'sorting' | 'ready';
-  rows: Row[];
-  pageSize: number;
-  connectionType: string;
-  pageInfoType: string;
+  variables: Variables;
+  head: Row[];
+  tail: Row[];
+  isWhole: boolean;
+  shape: PageShape | null;
   orders: Orders | null;
   revision: number;
   version: number;
   controller: AbortController;
 }
 
-type ServedView = View & { orders: Orders };
-
-const UNAVAILABLE: ListState = { name: 'unavailable', loaded: 0, total: null };
-const FAILED: ListState = { name: 'failed', loaded: 0, total: null };
-
-const variablesOf = (operation: Operation): Variables => operation.variables ?? {};
-
-const withVariables = (operation: Operation, variables: Variables): Operation => makeOperation(operation.kind, { ...operation, variables }, operation.context);
-
-function isSelection(order: number[], size: number): boolean {
-  const seen = new Set<number>();
-  return order.every((index) => {
-    const isNew = Number.isInteger(index) && index >= 0 && index < size && !seen.has(index);
-    seen.add(index);
-    return isNew;
-  });
-}
-
-const directionOf = (variables: Variables): 'ASC' | 'DESC' => (variables.orderDirection === 'ASC' ? 'ASC' : 'DESC');
-
-function isSuccessful(mutationResult: OperationResult, name: string): boolean {
-  const answer = mutationResult.data as Record<string, unknown> | null | undefined;
-  if (mutationResult.error || !answer) return false;
-  const mutationAnswer = answer[name] as { success?: unknown } | null | undefined;
-  return FLAGGED_MUTATIONS.includes(name) ? mutationAnswer?.success === true : Boolean(mutationAnswer);
+interface ServedView extends View {
+  shape: PageShape;
+  orders: Orders;
 }
 
 interface ViewState {
@@ -115,42 +94,49 @@ interface ViewState {
   latest: Operation | null;
   current: Operation | null;
   view: View | null;
+  served: ServedView | null;
 }
 
-const describeRows = ({ id, rows }: View): ListRows => ({ viewId: id, slugs: rows.map(slugOf), names: rows.map(namesOf) });
+const UNAVAILABLE: ListState = { name: 'unavailable', loaded: 0, total: null };
+const FAILED: ListState = { name: 'failed', loaded: 0, total: null };
 
-const isServing = (state: ViewState): boolean => state.isOn && state.view?.phase === 'ready';
+const variablesOf = (operation: Operation): Variables => operation.variables ?? {};
 
-function fail(state: ViewState, failed: View, listState: ListState): void {
-  if (state.view !== failed) return;
-  state.view = null;
-  state.host.publishState(listState);
+const withVariables = (operation: Operation, variables: Variables): Operation => makeOperation(operation.kind, { ...operation, variables }, operation.context);
+
+const newestFirst = (variables: Variables): Variables => ({ ...variables, orderDirection: 'DESC' });
+
+const rowAt = ({ head, tail }: View, index: number): Row | undefined => (index >= 0 ? head[index] : tail[-index - 1]);
+
+const isSelection = (view: View, order: number[]): boolean => new Set(order).size === order.length && order.every((index) => rowAt(view, index) !== undefined);
+
+const wholeRows = ({ head, tail }: View): Row[] => [...head, ...[...tail].reverse()];
+
+const factsOf = (row: Row): RowFacts => ({
+  slug: slugOf(row),
+  names: namesOf(row),
+  isShard: row.node.modifier === SHARD_MODIFIER,
+  isLocked: row.node.locked === true,
+});
+
+function isSuccessful(mutationResult: OperationResult, name: string): boolean {
+  const answer = mutationResult.data as Record<string, unknown> | null | undefined;
+  if (mutationResult.error || !answer) return false;
+  const mutationAnswer = answer[name] as { success?: unknown } | null | undefined;
+  return FLAGGED_MUTATIONS.includes(name) ? mutationAnswer?.success === true : Boolean(mutationAnswer);
 }
 
-function arrive(state: ViewState, arrived: View, list: ViewList | null): void {
-  if (state.view !== arrived) return;
-  if (!list) return fail(state, arrived, UNAVAILABLE);
-  arrived.rows = list.rows;
-  arrived.pageSize = list.pageSize;
-  arrived.connectionType = list.connectionType;
-  arrived.pageInfoType = list.pageInfoType;
-  arrived.phase = 'sorting';
-  state.host.debug('list view rows', { viewId: arrived.id, rows: list.rows.length });
-  state.host.publishRows(describeRows(arrived));
-}
-
-function createView(id: number, variables: Variables, crawled: Variables, sort: ViewSort): View {
+function createView(counters: ViewCounters, variables: Variables): View {
+  counters.lastId += 1;
   return {
-    id,
-    key: viewKeyOf(variables, sort),
+    id: counters.lastId,
+    key: viewKeyOf(variables),
     names: variableNamesOf(variables),
-    userId: variables.userId,
-    crawled,
-    phase: 'crawling',
-    rows: [],
-    pageSize: 0,
-    connectionType: DEFAULT_CONNECTION_TYPE,
-    pageInfoType: DEFAULT_PAGE_INFO_TYPE,
+    variables: newestFirst(variables),
+    head: [],
+    tail: [],
+    isWhole: false,
+    shape: null,
     orders: null,
     revision: 0,
     version: 0,
@@ -158,40 +144,59 @@ function createView(id: number, variables: Variables, crawled: Variables, sort: 
   };
 }
 
-function begin(state: ViewState, operation: Operation, crawled: Variables = variablesOf(operation)): void {
-  const { host } = state;
-  state.view?.controller.abort();
-  state.counters.lastId += 1;
-  const started = createView(state.counters.lastId, variablesOf(operation), crawled, state.sort);
-  state.view = started;
-  state.current = operation;
-  host.debug('list view begins', { viewId: started.id });
-  host.publishState({ name: 'loading', loaded: 0, total: null });
-  const report = (loaded: number, total: number | null): void => {
-    if (state.view === started) host.publishState({ name: 'loading', loaded, total });
-  };
-  host.crawl(withVariables(operation, crawled), report, started.controller.signal).then(
-    (list) => arrive(state, started, list),
-    () => fail(state, started, FAILED)
-  );
+function handOver({ host }: ViewState, view: View, head: Row[], tail: Row[]): void {
+  host.publishRows({ viewId: view.id, head: head.map(factsOf), tail: tail.map(factsOf), isWhole: view.isWhole });
 }
 
-function invalidate(state: ViewState): void {
+function fail(state: ViewState, failed: View, listState: ListState): void {
+  if (state.view !== failed) return;
+  state.view = null;
+  state.host.publishState(listState);
+}
+
+function takePart(state: ViewState, view: View, { head, tail, isWhole, loaded, total, ...shape }: ViewPart): void {
+  if (state.view !== view) return;
+  view.head = view.head.concat(head);
+  view.tail = view.tail.concat(tail);
+  view.isWhole = isWhole;
+  view.shape = shape;
+  state.host.publishState({ name: 'loading', loaded, total });
+  handOver(state, view, head, tail);
+}
+
+function begin(state: ViewState, operation: Operation): void {
+  const { host } = state;
+  state.view?.controller.abort();
+  const view = createView(state.counters, variablesOf(operation));
+  state.view = view;
+  state.current = operation;
+  if (state.served?.key !== view.key) state.served = null;
+  host.debug('list view begins', { viewId: view.id });
+  host.publishState({ name: 'loading', loaded: 0, total: null });
+  host
+    .crawl(withVariables(operation, view.variables), (part) => takePart(state, view, part), view.controller.signal)
+    .then(
+      (canRead) => {
+        if (!canRead) fail(state, view, UNAVAILABLE);
+      },
+      () => fail(state, view, FAILED)
+    );
+}
+
+function readAgain(state: ViewState): void {
   if (!state.isOn || !state.view || !state.current) return;
-  const operation = state.current;
-  const wasServing = isServing(state);
-  state.host.debug('list view invalidated');
-  begin(state, operation, state.view.crawled);
-  if (wasServing) state.host.redrive(operation);
+  state.host.debug('list view reads again');
+  begin(state, state.current);
 }
 
 const canFollowOtherUsers = (scope: ListScope): boolean => scope === 'picker';
 
 function followList(state: ViewState, operation: Operation, variables: Variables): void {
-  const view = state.view;
+  const { view } = state;
   if (!state.isOn || !view) return;
-  if (viewKeyOf(variables, state.sort) === view.key) state.current = operation;
-  else if (variableNamesOf(variables) === view.names && (canFollowOtherUsers(state.scope) || variables.userId === view.userId)) begin(state, operation);
+  if (viewKeyOf(variables) === view.key) state.current = operation;
+  else if (variableNamesOf(variables) === view.names && (canFollowOtherUsers(state.scope) || variables.userId === view.variables.userId))
+    begin(state, operation);
 }
 
 const isOwnList = (state: ViewState, variables: Variables): boolean => listScopeOf(variables) === state.scope;
@@ -203,26 +208,21 @@ function watchList(state: ViewState, operation: Operation): void {
   followList(state, operation, variables);
 }
 
-function servedViewOf(state: ViewState, variables: Variables): ServedView | null {
-  const view = state.view;
-  if (!isServing(state) || !view?.orders || !isOwnList(state, variables) || viewKeyOf(variables, state.sort) !== view.key) return null;
-  return view as ServedView;
-}
-
 function answerList(state: ViewState, operation: Operation): PageAnswer | null {
+  const { served } = state;
   const variables = variablesOf(operation);
-  const served = servedViewOf(state, variables);
-  if (!served) return null;
+  if (!served || !isOwnList(state, variables) || viewKeyOf(variables) !== served.key) return null;
+  const { shape, version, orders } = served;
   const cursor = readCursor(variables.after);
-  const offset = cursor?.version === served.version ? cursor.offset : 0;
-  const order = directionOf(variables) === 'ASC' ? served.orders.ascending : served.orders.descending;
-  const end = Math.min(order.length, offset + served.pageSize);
+  const offset = cursor?.version === version ? cursor.offset : 0;
+  const order = variables.orderDirection === 'ASC' ? orders.ascending : orders.descending;
+  const end = Math.min(order.length, offset + shape.pageSize);
   const hasNextPage = end < order.length;
   return {
     userCards: {
-      __typename: served.connectionType,
-      edges: order.slice(0, end).flatMap((index) => served.rows[index] ?? []),
-      pageInfo: { __typename: served.pageInfoType, hasNextPage, endCursor: hasNextPage ? createPrivateCursor(served.version, end) : null },
+      __typename: shape.connectionType,
+      edges: order.slice(0, end).flatMap((index) => rowAt(served, index) ?? []),
+      pageInfo: { __typename: shape.pageInfoType, hasNextPage, endCursor: hasNextPage ? createPrivateCursor(version, end) : null },
     },
   };
 }
@@ -232,25 +232,10 @@ function forwardedList(state: ViewState, operation: Operation): Operation {
   return isOwnList(state, variables) && hasPrivateCursor(variables.after) ? withVariables(operation, realVariablesOf(variables)) : operation;
 }
 
-function changeSort(state: ViewState, sort: ViewSort): void {
-  const { view, current } = state;
-  if (state.sort === sort) return;
-  state.sort = sort;
-  if (!view || !current) return;
-  state.host.debug('list view sort', { viewId: view.id, sort });
-  if (sort === 'price' || directionOf(view.crawled) === directionOf(variablesOf(current))) {
-    view.key = viewKeyOf(variablesOf(current), sort);
-    return;
-  }
-  const wasServing = isServing(state);
-  begin(state, current);
-  if (wasServing) state.host.redrive(current);
-}
-
 function startView(state: ViewState, sort: ViewSort): void {
-  if (state.isOn) return changeSort(state, sort);
-  state.isOn = true;
   state.sort = sort;
+  if (state.isOn) return;
+  state.isOn = true;
   const isReady = state.host.isReady();
   state.host.debug('list view start', { isReady, hasList: state.latest !== null });
   if (!isReady || !state.latest) return state.host.publishState(UNAVAILABLE);
@@ -259,87 +244,75 @@ function startView(state: ViewState, sort: ViewSort): void {
 
 function stopView(state: ViewState): void {
   const operation = state.current;
-  const wasServing = isServing(state);
+  const wasServing = state.served !== null;
   state.isOn = false;
   state.view?.controller.abort();
   state.view = null;
+  state.served = null;
   state.current = null;
   state.host.debug('list view stops');
   if (wasServing && operation) state.host.redrive(operation);
 }
 
-const acceptsOrder = (view: View | null, order: ListOrder): view is View =>
-  view !== null &&
-  view.id === order.viewId &&
-  view.phase !== 'crawling' &&
-  order.revision > view.revision &&
-  isSelection(order.descending, view.rows.length) &&
-  isSelection(order.ascending, view.rows.length);
+function acceptsOrder(view: View | null, order: ListOrder): view is View & { shape: PageShape } {
+  if (view === null || view.shape === null || view.id !== order.viewId || order.revision <= view.revision) return false;
+  return isSelection(view, order.descending) && isSelection(view, order.ascending);
+}
+
+const keepsOlderRows = ({ view, served }: ViewState): boolean => served !== null && served !== view && view?.isWhole === false;
 
 function receiveOrder(state: ViewState, order: ListOrder): void {
-  const view = state.view;
-  if (!acceptsOrder(view, order)) return;
-  view.orders = { descending: order.descending, ascending: order.ascending };
-  view.revision = order.revision;
-  state.counters.lastVersion += 1;
-  view.version = state.counters.lastVersion;
-  view.phase = 'ready';
-  state.host.debug('list view ready', { viewId: view.id, version: view.version });
-  state.host.publishState({ name: 'ready', loaded: view.rows.length, total: view.rows.length });
+  const { view, counters } = state;
+  if (!acceptsOrder(view, order) || keepsOlderRows(state)) return;
+  const { descending, ascending, revision, isContinued } = order;
+  const version = isContinued && state.served ? state.served.version : (counters.lastVersion += 1);
+  state.served = Object.assign(view, { orders: { descending, ascending }, revision, version });
+  state.host.debug('list view serves', { viewId: view.id, version, shown: descending.length });
   if (state.current) state.host.redrive(state.current);
 }
 
+function replaceRows(state: ViewState, { variables, shape }: View, rows: Row[]): void {
+  const renewed = { ...createView(state.counters, variables), head: rows, isWhole: true, shape };
+  state.view = renewed;
+  handOver(state, renewed, rows, []);
+}
+
 function handleLockMutation(state: ViewState, view: View, mutationResult: OperationResult): void {
-  if (view.phase === 'crawling') return invalidate(state);
+  if (!view.isWhole) return readAgain(state);
   const lock = readLockChange(mutationResult);
-  const patched = lock ? patchRowsAfterLock(view.rows, view.userId, lock) : null;
-  if (!patched) return;
-  view.rows = patched;
-  if (isServing(state) && state.current) state.host.redrive(state.current);
+  const patched = lock ? patchRowsAfterLock(wholeRows(view), view.variables.userId, lock) : null;
+  if (patched) replaceRows(state, view, patched);
 }
 
 function handleForgeMutation(state: ViewState, view: View, mutationResult: OperationResult): void {
   if (!isForgeSuccess(mutationResult)) return;
   const forged = readForgeChange(mutationResult);
-  if (forged && forged.userId !== view.userId) return;
-  if (view.phase === 'crawling' || !forged) return invalidate(state);
-  const patchOutcome = patchRowsAfterForge(view.rows, view.crawled, forged, { hasNextPage: false, isOrderFree: state.sort === 'price' });
-  if (patchOutcome.status === 'unchanged') return;
-  if (patchOutcome.status === 'evict') return invalidate(state);
-  view.rows = patchOutcome.rows;
-  if (!patchOutcome.didChangeMembership) {
-    if (isServing(state) && state.current) state.host.redrive(state.current);
-    return;
-  }
-  if (view.rows.length === 0) return fail(state, view, FAILED);
-  state.counters.lastId += 1;
-  view.id = state.counters.lastId;
-  view.revision = 0;
-  view.orders = null;
-  view.phase = 'sorting';
-  state.host.debug('list view patched after forge', { viewId: view.id, rows: view.rows.length });
-  state.host.publishRows(describeRows(view));
+  if (forged && forged.userId !== view.variables.userId) return;
+  if (!view.isWhole || !forged) return readAgain(state);
+  const patchOutcome = patchRowsAfterForge(wholeRows(view), view.variables, forged, { hasNextPage: false, isOrderFree: state.sort === 'price' });
+  if (patchOutcome.status === 'evict') return readAgain(state);
+  if (patchOutcome.status === 'patched') replaceRows(state, view, patchOutcome.rows);
 }
 
 function handleViewMutation(state: ViewState, mutationResult: OperationResult): void {
   const name = getOperationName(mutationResult.operation.query);
-  const view = state.view;
+  const { view } = state;
   if (!state.isOn || !view || !name) return;
   if (name === FORGE_MUTATION) return handleForgeMutation(state, view, mutationResult);
   if (!isSuccessful(mutationResult, name)) return;
   if (name === LOCK_MUTATION) handleLockMutation(state, view, mutationResult);
-  else if (ACCEPTING_MUTATIONS.includes(name) || REBUILDING_MUTATIONS.includes(name)) invalidate(state);
+  else if (ACCEPTING_MUTATIONS.includes(name) || REBUILDING_MUTATIONS.includes(name)) readAgain(state);
 }
 
 export function createListView(host: ViewHost, { scope, counters }: ViewOptions): ListView {
-  const state: ViewState = { host, scope, counters, isOn: false, sort: 'price', latest: null, current: null, view: null };
+  const state: ViewState = { host, scope, counters, isOn: false, sort: 'price', latest: null, current: null, view: null, served: null };
   return {
     watch: (operation) => watchList(state, operation),
     answer: (operation) => answerList(state, operation),
     forwarded: (operation) => forwardedList(state, operation),
     start: (sort) => startView(state, sort),
     stop: () => stopView(state),
-    restart: () => invalidate(state),
+    restart: () => readAgain(state),
     receiveOrder: (order) => receiveOrder(state, order),
     handleMutation: (result) => handleViewMutation(state, result),
   };

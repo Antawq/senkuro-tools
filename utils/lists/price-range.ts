@@ -1,11 +1,4 @@
-import { writeAttribute } from '../shared/dom';
-
-export interface PriceRange {
-  min: number | null;
-  max: number | null;
-}
-
-const RANGE_ATTRIBUTE = 'data-senkutools-price-range';
+import type { PriceRange } from '../shared/list-filters';
 
 const BOUND_SEPARATOR = ':';
 const SPACES = /\s+/g;
@@ -29,13 +22,10 @@ export const formatBound = (bound: number | null): string => (bound === null ? '
 
 export const rangeKeyOf = (range: PriceRange | null): string | null => (range ? `${formatBound(range.min)}${BOUND_SEPARATOR}${formatBound(range.max)}` : null);
 
-export function readRange(toolbar: Element): PriceRange | null {
-  const key = toolbar.getAttribute(RANGE_ATTRIBUTE);
+export function readRangeKey(key: string | null): PriceRange | null {
   if (key === null) return null;
   const [min, max, ...rest] = key.split(BOUND_SEPARATOR);
   if (min === undefined || max === undefined || rest.length > 0) return null;
   const range = createRange(parseBound(min), parseBound(max));
   return range && !isReversed(range) ? range : null;
 }
-
-export const writeRange = (toolbar: Element, range: PriceRange | null): void => writeAttribute(toolbar, RANGE_ATTRIBUTE, rangeKeyOf(range));

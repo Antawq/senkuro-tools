@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { Transport } from '../utils/shared/graphql';
 import { CRAWL_OPERATION } from '../utils/inventory/crawl-document';
-import { crawlList, slugOf } from '../utils/inventory/list-crawl';
+import { crawlList, slugOf, type ListPart } from '../utils/inventory/list-crawl';
 import { WALK_MAX_ROUNDS } from '../utils/shared/paging';
 import { cardIds, pageFrom } from './helpers/two-ended-list';
 
@@ -70,8 +70,8 @@ describe('crawlList', () => {
   it('reads the list from both ends at once and gives it back in the order of the site', async () => {
     const slugs = cardIds(11);
     const { sent, urls, sleeps, transport } = serveList(slugs);
-    const progress: [number, number | null][] = [];
-    const crawled = await crawlList({ text: 'query X { x }', variables: VARIABLES, transport, onProgress: (loaded, total) => progress.push([loaded, total]) });
+    const parts: ListPart[] = [];
+    const crawled = await crawlList({ text: 'query X { x }', variables: VARIABLES, transport, onPart: (part) => parts.push(part) });
     expect(crawled.rows.map(slugOf)).toEqual(slugs);
     expect(sent.map((request) => request.variables)).toEqual([
       { ...VARIABLES, after: null, tailAfter: null, tailDirection: 'ASC' },
@@ -80,9 +80,9 @@ describe('crawlList', () => {
     expect(sent.every((request) => request.query === 'query X { x }' && request.operationName === CRAWL_OPERATION)).toBe(true);
     expect(new Set(urls)).toEqual(new Set(['https://api.senkuro.me/graphql']));
     expect(sleeps).toEqual([]);
-    expect(progress).toEqual([
-      [6, 11],
-      [11, 11],
+    expect(parts.map(({ head, tail, loaded, total, isWhole }) => [head.map(slugOf), tail.map(slugOf), loaded, total, isWhole])).toEqual([
+      [slugs.slice(0, 3), slugs.slice(8).reverse(), 6, 11, false],
+      [slugs.slice(3, 6), slugs.slice(6, 8).reverse(), 11, 11, true],
     ]);
   });
 

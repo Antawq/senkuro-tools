@@ -5,7 +5,7 @@ import { Client, gql, makeResult, type Operation } from '@urql/core';
 import type { Variables } from '../utils/inventory/list-families';
 import type { Row } from '../utils/inventory/list-crawl';
 import { createPrivateCursor } from '../utils/inventory/view-cursor';
-import type { PageAnswer, ViewList } from '../utils/inventory/list-view';
+import type { PageAnswer, ViewPart } from '../utils/inventory/list-view';
 import { createListViews, type ViewsHost } from '../utils/inventory/list-views';
 import type { ListScope } from '../utils/shared/list-scope';
 import type { ListRows, ListState } from '../utils/shared/list-signal';
@@ -48,8 +48,12 @@ const pickerVariables = (extra: Variables = {}): Variables => ({
 
 const listOperation = (variables: Variables, key: number): Operation => operations.createRequestOperation('query', { key, query: LIST, variables });
 
-const listOf = (slugs: string[]): ViewList => ({
-  rows: slugs.map((slug): Row => ({ node: { modifier: 0, locked: false, card: { id: `id-${slug}`, slug } } })),
+const listOf = (slugs: string[]): ViewPart => ({
+  head: slugs.map((slug): Row => ({ node: { modifier: 0, locked: false, card: { id: `id-${slug}`, slug } } })),
+  tail: [],
+  loaded: slugs.length,
+  total: slugs.length,
+  isWhole: true,
   connectionType: 'UserCardConnection',
   pageInfoType: 'PageInfo',
   pageSize: 2,
@@ -58,7 +62,7 @@ const listOf = (slugs: string[]): ViewList => ({
 interface Crawl {
   operation: Operation;
   signal: AbortSignal;
-  finish: (list: ViewList | null) => void;
+  finish: (list: ViewPart) => void;
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -70,7 +74,14 @@ const rig = () => {
   const crawls: Crawl[] = [];
   const host: ViewsHost = {
     isReady: () => true,
-    crawl: (operation, _report, signal) => new Promise((finish) => void crawls.push({ operation, signal, finish })),
+    crawl: (operation, take, signal) =>
+      new Promise((resolve) => {
+        const finish = (list: ViewPart): void => {
+          take(list);
+          resolve(true);
+        };
+        crawls.push({ operation, signal, finish });
+      }),
     redrive: (operation) => void redrives.push(operation),
     publishState: (scope, state) => void states.push({ scope, state }),
     publishRows: (scope, sent) => void rows.push({ scope, rows: sent }),
@@ -79,7 +90,7 @@ const rig = () => {
   const views = createListViews(host);
   const order = (scope: ListScope, at: number) => {
     const viewId = rows[at]?.rows.viewId ?? -1;
-    views.receiveOrder(scope, { viewId, revision: 1, descending: [0, 1, 2], ascending: [2, 1, 0] });
+    views.receiveOrder(scope, { viewId, revision: 1, isContinued: false, descending: [0, 1, 2], ascending: [2, 1, 0] });
   };
   return { views, states, rows, redrives, crawls, order };
 };
@@ -137,7 +148,7 @@ describe('the views of the grid and of the pickers', () => {
 
   it('say which list every state is about', async () => {
     const { states } = await bothServed();
-    expect(states.filter((sent) => sent.state.name === 'ready').map((sent) => sent.scope)).toEqual(['grid', 'picker']);
+    expect(states.filter((sent) => sent.state.loaded === 3).map((sent) => sent.scope)).toEqual(['grid', 'picker']);
   });
 
   it('hand a change of the inventory to every list', async () => {

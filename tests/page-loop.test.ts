@@ -21,11 +21,12 @@ const setup = (...features: PageFeature[]) => {
   const frames: (() => void)[] = [];
   const seen: PageFrame[] = [];
   const spy: PageFeature = { name: 'spy', place: '*', sync: (frame) => void seen.push(frame) };
-  const loop = createPageLoop([...features, spy], {
+  const loop = createPageLoop({
     root: document.body,
     nextFrame: (run) => void frames.push(run),
     readInputs: () => ({ database, settings: DEFAULT_SETTINGS }),
   });
+  loop.start([...features, spy]);
   const runFrames = () => frames.splice(0).forEach((run) => run());
   return { frames, seen, loop, runFrames };
 };
@@ -139,6 +140,22 @@ describe('createPageLoop', () => {
     loop.syncAll();
     loop.syncAll();
     expect(sync).toHaveBeenCalledTimes(3);
+    loop.stop();
+  });
+
+  it('may be asked for a frame before it has its features, and gives them that frame', () => {
+    const frames: (() => void)[] = [];
+    const loop = createPageLoop({
+      root: document.body,
+      nextFrame: (run) => void frames.push(run),
+      readInputs: () => ({ database, settings: DEFAULT_SETTINGS }),
+    });
+    const sync = vi.fn<PageFeature['sync']>();
+    loop.schedule();
+    loop.start([{ name: 'late', place: 'main', sync }]);
+    expect(sync).not.toHaveBeenCalled();
+    frames.forEach((run) => run());
+    expect(sync).toHaveBeenCalledTimes(1);
     loop.stop();
   });
 

@@ -7,7 +7,7 @@ import type { Row } from '../utils/inventory/list-crawl';
 import { createCursorLedger, cursorExchange } from '../utils/inventory/list-cursors';
 import { listExchange } from '../utils/inventory/list-exchange';
 import { createPrivateCursor, hasPrivateCursor } from '../utils/inventory/view-cursor';
-import type { ViewList } from '../utils/inventory/list-view';
+import type { ViewPart } from '../utils/inventory/list-view';
 import { createListViews } from '../utils/inventory/list-views';
 import { delegateExchange } from '../utils/shared/delegate-exchange';
 import { SITE_URL, createSiteClient, nameOf, tick } from './helpers/site-client';
@@ -45,8 +45,12 @@ const grid = (extra: Variables = {}): Variables => ({ userId: 'USER:1', orderDir
 
 const rowOf = (slug: string): Row => ({ node: { modifier: 0, locked: false, card: { id: `id-${slug}`, slug } } });
 
-const crawledList = (): ViewList => ({
-  rows: ['a', 'b', 'c', 'd', 'e'].map(rowOf),
+const crawledList = (): ViewPart => ({
+  head: ['a', 'b', 'c', 'd', 'e'].map(rowOf),
+  tail: [],
+  loaded: 5,
+  total: 5,
+  isWhole: true,
   connectionType: 'UserCardConnection',
   pageInfoType: 'PageInfo',
   pageSize: 2,
@@ -72,14 +76,17 @@ const rig = ({ delayMs = 0, foreignCursor }: { delayMs?: number; foreignCursor?:
   const crawls: number[] = [];
   const views = createListViews({
     isReady: () => true,
-    crawl: () => {
+    crawl: async (_operation, take) => {
       crawls.push(crawls.length);
-      return Promise.resolve(crawledList());
+      await Promise.resolve();
+      take(crawledList());
+      return true;
     },
     redrive: (operation) =>
       holder.client?.reexecuteOperation(makeOperation(operation.kind, operation, { ...operation.context, requestPolicy: 'network-only' })),
     publishState: () => undefined,
-    publishRows: (scope, rows) => views.receiveOrder(scope, { viewId: rows.viewId, revision: 1, descending: [2, 0, 4, 1, 3], ascending: [3, 1, 4, 0, 2] }),
+    publishRows: (scope, rows) =>
+      views.receiveOrder(scope, { viewId: rows.viewId, revision: 1, isContinued: true, descending: [2, 0, 4, 1, 3], ascending: [3, 1, 4, 0, 2] }),
     debug: () => undefined,
   });
   const rekeyed: Operation[] = [];

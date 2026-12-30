@@ -1,17 +1,12 @@
 import { storage } from 'wxt/utils/storage';
 
+import type { LockView, PriceRange, ShardView } from './list-filters';
+
 export const MEMORY_PLACES = ['grid', 'deck', 'trade', 'upgrade', 'split', 'merge'] as const;
 
 export type MemoryPlace = (typeof MEMORY_PLACES)[number];
 export type MemoryDirection = 'ASC' | 'DESC';
 export type MemoryTab = 'cards' | 'shards';
-export type MemoryShardView = 'all' | 'cards' | 'shards';
-export type MemoryLockView = 'all' | 'unlocked' | 'locked';
-
-export interface MemoryRange {
-  min: number | null;
-  max: number | null;
-}
 
 export interface PlaceMemory {
   sort: string | null;
@@ -21,9 +16,9 @@ export interface PlaceMemory {
   isAnimated: boolean;
   isExplicit: boolean;
   tab: MemoryTab | null;
-  range: MemoryRange | null;
-  shardView: MemoryShardView | null;
-  lock: MemoryLockView | null;
+  range: PriceRange | null;
+  shardView: ShardView | null;
+  lock: LockView | null;
 }
 
 export interface MemoryStorage {
@@ -71,7 +66,7 @@ function tagsOf(value: unknown): string[] {
 
 const boundOf = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null);
 
-function rangeOf(value: unknown): MemoryRange | null {
+function rangeOf(value: unknown): PriceRange | null {
   if (!isRecord(value)) return null;
   const min = boundOf(value.min);
   const max = boundOf(value.max);

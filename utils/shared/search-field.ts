@@ -17,12 +17,6 @@ export const SEARCH_TEXT = {
   retry: 'Повторить',
 } as const;
 
-export interface ListSearch {
-  search: (toolbar: Element, query: string) => void;
-  enter: (toolbar: Element) => void;
-  leave: (toolbar: Element) => void;
-}
-
 export interface SearchFieldView {
   query: string;
   hasFailed: boolean;

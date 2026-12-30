@@ -1,124 +1,94 @@
-import { CARD_ROW_CLASS } from '../shared/cards';
-import { childWithClass, element, writeAttribute } from '../shared/dom';
-import { canFilterLists } from '../shared/list-filters';
-import { FILTER_EMPTY_CLASS } from '../shared/modal-filter-nodes';
-import { isListComplete, retriggerPaging } from '../shared/paging-sentinel';
-import type { ListSearch } from '../shared/search-field';
-import { MODAL, PICKER, RESULTS_CLASS, TOOLBAR, isPartnerStep, isUserCardsStep } from '../shared/trade-modal';
-import { EMPTY_LOCK_TEXTS, isHiddenByLock, removeLockControl, syncLockControl, type LockView } from './lock-filter';
-import { removeSearchControl, syncSearchControl } from './modal-search';
-import { isShardHidden, SHARD_NOTE_CLASS } from './shard-switch';
+import { canFilterLists, type ChangeList, type LockView, type ShardView } from '../shared/list-filters';
+import type { SearchFieldHost } from '../shared/search-field';
+import { MODAL, PICKER, TOOLBAR, isPartnerStep, isUserCardsStep } from '../shared/trade-modal';
+import { removeLockControl, syncLockControl } from './lock-filter';
+import { removeSearchControl, syncSearchControl, type ModalSearchHost } from './modal-search';
+import { canListShards, removeShardSwitch, syncShardSwitch } from './shard-switch';
 
-const FILTERED_ATTRIBUTE = 'data-senkutools-filtered';
-
-interface ModalFilters {
+interface WindowFilters {
   lock: LockView;
+  shards: ShardView;
   query: string;
   isSearchOpen: boolean;
   hasSearchFailed: boolean;
 }
 
-export type LockSelect = (toolbar: Element, lock: LockView) => void;
+export type ChosenFilters = Partial<Pick<WindowFilters, 'lock' | 'shards'>>;
 
 export interface ModalFiltersHost {
-  listSearch: ListSearch;
-  onLockChange?: LockSelect;
+  changeList: ChangeList;
+  onChoose?: (toolbar: Element, chosen: ChosenFilters) => void;
 }
 
-const NO_FILTERS: ModalFilters = { lock: 'all', query: '', isSearchOpen: false, hasSearchFailed: false };
-
-const filtersByModal = new WeakMap<Element, ModalFilters>();
-
-const filtersOf = (modal: Element): ModalFilters => ({ ...NO_FILTERS, ...filtersByModal.get(modal) });
-
-const changeFilters = (modal: Element, patch: Partial<ModalFilters>): void => void filtersByModal.set(modal, { ...filtersOf(modal), ...patch });
-
-const rowLockOf = (modal: Element, filters: ModalFilters): LockView => (isPartnerStep(modal) ? filters.lock : 'all');
-
-function syncNote(picker: HTMLElement, results: Element | undefined, text: string | null): void {
-  const note = childWithClass(picker, FILTER_EMPTY_CLASS);
-  if (!results || text === null) return note?.remove();
-  if (!note) return results.after(element('div', FILTER_EMPTY_CLASS, text));
-  if (note.textContent !== text) note.textContent = text;
-  if (results.nextElementSibling !== note) results.after(note);
+interface FilteredWindow {
+  modal: Element;
+  toolbar: Element;
+  picker: Element | null;
 }
 
-function isEmptyByFilters(picker: Element, results: Element, rows: readonly Element[]): boolean {
-  const isFiltered = (row: Element) => row.hasAttribute(FILTERED_ATTRIBUTE);
-  return (
-    rows.some(isFiltered) &&
-    rows.every((row) => isFiltered(row) || isShardHidden(picker, row)) &&
-    isListComplete(results) &&
-    childWithClass(picker, SHARD_NOTE_CLASS) === undefined
-  );
-}
+const NO_FILTERS: WindowFilters = { lock: 'all', shards: 'all', query: '', isSearchOpen: false, hasSearchFailed: false };
 
-function clearRows(results: Element): void {
-  for (const row of results.querySelectorAll(`:scope > [${FILTERED_ATTRIBUTE}]`)) row.removeAttribute(FILTERED_ATTRIBUTE);
-}
+const filtersByModal = new WeakMap<Element, WindowFilters>();
 
-function syncRows(modal: Element, picker: HTMLElement, filters: ModalFilters): void {
-  const results = childWithClass(picker, RESULTS_CLASS);
-  const lock = rowLockOf(modal, filters);
-  if (!results || lock === 'all') {
-    if (results) clearRows(results);
-    return syncNote(picker, results, null);
-  }
-  const rows = [...results.querySelectorAll(`:scope > .${CARD_ROW_CLASS}`)];
-  for (const row of rows) writeAttribute(row, FILTERED_ATTRIBUTE, isHiddenByLock(lock, row) ? '' : null);
-  syncNote(picker, results, isEmptyByFilters(picker, results, rows) ? EMPTY_LOCK_TEXTS[lock] : null);
-  retriggerPaging(results);
-}
+const filtersOf = (modal: Element): WindowFilters => filtersByModal.get(modal) ?? NO_FILTERS;
 
-function syncLock(modal: Element, toolbar: Element, { onLockChange }: ModalFiltersHost, resync: () => void): void {
-  if (!isPartnerStep(modal)) return removeLockControl(toolbar);
-  syncLockControl(toolbar, filtersOf(modal).lock, (lock) => {
-    changeFilters(modal, { lock });
-    resync();
-    onLockChange?.(toolbar, lock);
-  });
-}
+const noteFilters = (modal: Element, patch: Partial<WindowFilters>): void => void filtersByModal.set(modal, { ...filtersOf(modal), ...patch });
 
-function syncSearch(modal: Element, toolbar: Element, { listSearch }: ModalFiltersHost, resync: () => void): void {
-  if (!isUserCardsStep(modal) || !canFilterLists(toolbar.ownerDocument)) return removeSearchControl(toolbar);
-  const update = (patch: Partial<ModalFilters>) => {
-    changeFilters(modal, patch);
-    resync();
+function searchHostOf({ toolbar }: FilteredWindow, { changeList }: ModalFiltersHost, change: (patch: Partial<WindowFilters>) => void): ModalSearchHost {
+  const field: SearchFieldHost = {
+    change: (query) => change({ query, hasSearchFailed: false }),
+    retry: () => change({ hasSearchFailed: false }),
+    enter: () => changeList(toolbar, { isSearchEntered: true }),
+    leave: () => changeList(toolbar, { isSearchEntered: false }),
   };
-  const { query, isSearchOpen, hasSearchFailed } = filtersOf(modal);
-  const searchHost = {
-    change: (nextQuery: string) => update({ query: nextQuery, hasSearchFailed: false }),
-    toggle: (isOpen: boolean) => update({ isSearchOpen: isOpen }),
-    retry: () => update({ hasSearchFailed: false }),
-    enter: () => listSearch.enter(toolbar),
-    leave: () => listSearch.leave(toolbar),
+  return { ...field, toggle: (isSearchOpen) => change({ isSearchOpen }) };
+}
+
+function removeControls({ toolbar, picker }: FilteredWindow): void {
+  removeLockControl(toolbar);
+  removeSearchControl(toolbar);
+  if (picker) removeShardSwitch(picker);
+}
+
+function syncWindow(filtered: FilteredWindow, host: ModalFiltersHost): void {
+  const { modal, toolbar, picker } = filtered;
+  if (!isUserCardsStep(modal) || !canFilterLists(toolbar.ownerDocument)) return removeControls(filtered);
+  const change = (patch: Partial<WindowFilters>): void => {
+    noteFilters(modal, patch);
+    syncWindow(filtered, host);
   };
-  syncSearchControl(toolbar, { query, isOpen: isSearchOpen, hasFailed: hasSearchFailed }, searchHost);
-  listSearch.search(toolbar, hasSearchFailed ? '' : query);
+  const choose = (chosen: ChosenFilters): void => {
+    change(chosen);
+    host.onChoose?.(toolbar, chosen);
+  };
+  const { lock, shards, query, isSearchOpen, hasSearchFailed } = filtersOf(modal);
+  const canLock = isPartnerStep(modal);
+  const canSwitch = shards !== 'all' || canListShards(modal);
+  if (canLock) syncLockControl(toolbar, lock, (nextLock) => choose({ lock: nextLock }));
+  else removeLockControl(toolbar);
+  syncSearchControl(toolbar, { query, isOpen: isSearchOpen, hasFailed: hasSearchFailed }, searchHostOf(filtered, host, change));
+  if (picker && canSwitch) syncShardSwitch(picker, shards, (nextShards) => choose({ shards: nextShards }));
+  else if (picker) removeShardSwitch(picker);
+  host.changeList(toolbar, { search: hasSearchFailed ? null : query, lock: canLock ? lock : 'all', shards: canSwitch ? shards : 'all' });
 }
 
 export function syncModalFilters(pageDocument: Document, host: ModalFiltersHost): void {
-  const resync = () => syncModalFilters(pageDocument, host);
   for (const modal of pageDocument.querySelectorAll(MODAL)) {
     const toolbar = modal.querySelector(TOOLBAR);
-    const picker = modal.querySelector<HTMLElement>(PICKER);
-    if (toolbar) {
-      syncLock(modal, toolbar, host, resync);
-      syncSearch(modal, toolbar, host, resync);
-    }
-    if (picker) syncRows(modal, picker, filtersOf(modal));
+    if (toolbar) syncWindow({ modal, toolbar, picker: modal.querySelector(PICKER) }, host);
   }
 }
 
-function changeWindow(toolbar: Element, patch: Partial<ModalFilters>, host: ModalFiltersHost): void {
-  const modal = toolbar.closest(MODAL);
-  if (!modal) return;
-  changeFilters(modal, patch);
-  syncModalFilters(toolbar.ownerDocument, host);
+export function createModalFilters(host: ModalFiltersHost) {
+  const changeWindow = (toolbar: Element, patchOf: (filters: WindowFilters) => Partial<WindowFilters>): void => {
+    const modal = toolbar.closest(MODAL);
+    if (!modal) return;
+    noteFilters(modal, patchOf(filtersOf(modal)));
+    syncModalFilters(toolbar.ownerDocument, host);
+  };
+  return {
+    sync: () => syncModalFilters(document, host),
+    restore: (toolbar: Element, chosen: ChosenFilters) => changeWindow(toolbar, () => chosen),
+    fail: (toolbar: Element) => changeWindow(toolbar, ({ query }) => ({ lock: 'all', shards: 'all', hasSearchFailed: query !== '' })),
+  };
 }
-
-export const createModalFilters = (host: ModalFiltersHost) => ({
-  sync: () => syncModalFilters(document, host),
-  applyLock: (toolbar: Element, lock: LockView) => changeWindow(toolbar, { lock }, host),
-  failSearch: (toolbar: Element) => changeWindow(toolbar, { hasSearchFailed: true }, host),
-});

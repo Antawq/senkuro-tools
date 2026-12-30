@@ -10,9 +10,14 @@ export interface WalkCursors {
   tail: string | null;
 }
 
+export interface WalkStep<Row> {
+  head: Row[];
+  tail: Row[];
+}
+
 export interface ListWalk<Row> {
   cursors: () => WalkCursors;
-  take: (head: WalkPage<Row>, tail: WalkPage<Row>) => void;
+  take: (head: WalkPage<Row>, tail: WalkPage<Row>) => WalkStep<Row>;
   isDone: () => boolean;
   rows: () => Row[];
   loadedCount: () => number;
@@ -56,12 +61,14 @@ export function createListWalk<Row>(keyOf: (row: Row) => string | null): ListWal
   return {
     cursors: () => ({ head: head.cursor, tail: tail.cursor }),
     take(headPage, tailPage) {
+      const [headCount, tailCount] = [head.rows.length, tail.rows.length];
       const hasHeadMet = advance(head, tail, headPage);
       const hasTailMet = advance(tail, head, tailPage);
       totalCount = headPage.totalCount;
       const missingCount = totalCount === null ? 0 : totalCount - loadedCount();
       const haveEndsMet = (hasHeadMet || hasTailMet) && missingCount < Math.max(headPage.rows.length, tailPage.rows.length);
       isDone = haveEndsMet || isLastPage(headPage) || isLastPage(tailPage) || (totalCount !== null && missingCount <= 0);
+      return { head: head.rows.slice(headCount), tail: tail.rows.slice(tailCount) };
     },
     isDone: () => isDone,
     rows: () => [...head.rows, ...[...tail.rows].reverse()],

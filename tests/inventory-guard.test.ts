@@ -8,7 +8,6 @@ import { installInventoryGuard } from '../utils/inventory/inventory-guard';
 import { LIST_OPERATION, type Variables } from '../utils/inventory/list-families';
 import type { Row, RowNode } from '../utils/inventory/list-crawl';
 import { createPrivateCursor, hasPrivateCursor } from '../utils/inventory/view-cursor';
-import { isCacheCursor } from '../utils/inventory/user-cards-cache';
 import { delegateExchange } from '../utils/shared/delegate-exchange';
 import type { ListScope } from '../utils/shared/list-scope';
 import {
@@ -18,6 +17,7 @@ import {
   listRowsSignal,
   listStateSignal,
   listViewSignal,
+  type ListOrder,
   type ListRows,
   type ListState,
   type ScopedRows,
@@ -189,7 +189,7 @@ const rig = ({ mounted = true, mutations = [], slow = false, onFetch, seedSsr }:
   win.document.addEventListener(listRowsSignal.name, (event) => {
     const scoped = listRowsSignal.read(event as unknown as Event);
     if (scoped) {
-      rows.push({ viewId: scoped.viewId, slugs: scoped.slugs, names: scoped.names });
+      rows.push({ viewId: scoped.viewId, head: scoped.head, tail: scoped.tail, isWhole: scoped.isWhole });
       scopedRows.push(scoped);
     }
   });
@@ -223,8 +223,8 @@ const rig = ({ mounted = true, mutations = [], slow = false, onFetch, seedSsr }:
 
   const switchView = (isOn: boolean, scope: ListScope = 'grid', sort: ViewSort = 'price') =>
     send(listViewSignal.name, listViewSignal.encode({ scope, isOn, sort }));
-  const order = (sent: { viewId: number; revision: number; descending: number[]; ascending: number[] }, scope: ListScope = 'grid') =>
-    send(listOrderSignal.name, listOrderSignal.encode({ scope, ...sent }));
+  const order = (sent: Omit<ListOrder, 'isContinued'> & Partial<ListOrder>, scope: ListScope = 'grid') =>
+    send(listOrderSignal.name, listOrderSignal.encode({ scope, isContinued: false, ...sent }));
 
   const listFetches = () => fetchedRequests.filter((entry) => entry.operationName === LIST_OPERATION);
   const crawlFetches = () => fetchedRequests.filter((entry) => entry.operationName === 'senkutoolsPriceRows');
@@ -443,7 +443,14 @@ describe('installInventoryGuard', () => {
       };
       return { data: { head: endOf(parsed.variables.after, 'head'), tail: endOf(parsed.variables.tailAfter, 'tail') } };
     };
-    const reversed = { viewId: 1, revision: 1, descending: [3, 2, 1, 0], ascending: [0, 1, 2, 3] };
+    const reversed = { viewId: 1, revision: 1, descending: [-1, -2, 1, 0], ascending: [0, 1, -2, -1] };
+    const isRead = (sent: ListRows[]) => sent.at(-1)?.isWhole === true;
+    const slugsRead = (sent: ListRows[]) => {
+      const { viewId } = sent.at(-1) ?? {};
+      const parts = sent.filter((rows) => rows.viewId === viewId);
+      const tail = parts.flatMap((rows) => rows.tail).reverse();
+      return [...parts.flatMap((rows) => rows.head), ...tail].map(({ slug }) => slug);
+    };
 
     it('reuses cached complete picker list across modal close, forge, and reopen with zero extra HTTP requests, and re-crawls after manual refresh', async () => {
       const { win, watchList, switchView, order, mutate, scopedRows, requestRefresh, crawlFetches, listFetches } = rig({
@@ -465,7 +472,7 @@ describe('installInventoryGuard', () => {
       const firstOpen = watchList(picker);
       await settle();
       switchView(true, 'picker');
-      await until(() => scopedRows.length === 1);
+      await until(() => isRead(scopedRows));
       expect(crawlFetches()).toHaveLength(2);
       order({ ...reversed, viewId: scopedRows[0]!.viewId }, 'picker');
       await settle();
@@ -477,16 +484,17 @@ describe('installInventoryGuard', () => {
 
       const secondOpen = watchList(picker);
       expect(listFetches()).toHaveLength(1);
+      const readBefore = scopedRows.length;
       switchView(true, 'picker');
-      await until(() => scopedRows.length === 2);
+      expect(scopedRows).toHaveLength(readBefore + 1);
       expect(crawlFetches()).toHaveLength(2);
-      expect(scopedRows[1]?.slugs).toEqual(['crafted', 'b', 'c', 'd']);
-      order({ viewId: scopedRows[1]!.viewId, revision: 1, descending: [0, 1, 2, 3], ascending: [3, 2, 1, 0] }, 'picker');
+      expect(slugsRead(scopedRows)).toEqual(['crafted', 'b', 'c', 'd']);
+      order({ viewId: scopedRows.at(-1)!.viewId, revision: 1, descending: [0, 1, 2, 3], ascending: [3, 2, 1, 0] }, 'picker');
       await settle();
       expect(slugsOf(secondOpen.at(-1))).toEqual(['crafted', 'b']);
 
       requestRefresh('picker');
-      await until(() => scopedRows.length === 3);
+      await until(() => scopedRows.length === readBefore + 3);
       expect(crawlFetches()).toHaveLength(4);
       secondOpen.unsubscribe();
       await win.happyDOM.close();
@@ -504,29 +512,27 @@ describe('installInventoryGuard', () => {
       await second.win.happyDOM.close();
     });
 
-    it('crawls the list, hands over the slugs, answers the grid itself, and restores cached list without network fetch on stop', async () => {
+    it('crawls the list, hands over the slugs, answers the grid itself, and gives the site the whole list without another request on stop', async () => {
       const { win, watchList, switchView, order, rows, states, fetchedUrls, crawlFetches, listFetches } = rig({ onFetch: crawlPages });
       const results = watchList(grid);
       await settle();
       expect(listFetches()).toHaveLength(1);
       switchView(true);
-      await until(() => rows.length === 1);
+      await until(() => isRead(rows));
       expect(crawlFetches()).toHaveLength(2);
       expect(fetchedUrls.every((url) => url === GRAPHQL)).toBe(true);
-      expect(rows).toEqual([{ viewId: 1, slugs: ['a', 'b', 'c', 'd'], names: [null, null, null, null] }]);
-      expect(states.at(-1)?.name).toBe('loading');
+      expect(slugsRead(rows)).toEqual(['a', 'b', 'c', 'd']);
+      expect(states.at(-1)).toEqual({ name: 'loading', loaded: 4, total: 4 });
 
       order(reversed);
       await settle();
-      expect(states.at(-1)).toEqual({ name: 'ready', loaded: 4, total: 4 });
       expect(slugsOf(results.at(-1))).toEqual(['d', 'c']);
       expect((results.at(-1)?.data as { userCards: { pageInfo: { endCursor: string } } }).userCards.pageInfo.endCursor).toBe(createPrivateCursor(1, 2));
 
       switchView(false);
       await settle();
       expect(listFetches()).toHaveLength(1);
-      expect(slugsOf(results.at(-1))).toEqual(['real']);
-      expect(isCacheCursor((results.at(-1)?.data as { userCards: { pageInfo: { endCursor: string } } }).userCards.pageInfo.endCursor)).toBe(true);
+      expect(slugsOf(results.at(-1))).toEqual(['a', 'b', 'c', 'd']);
       expect(listFetches().some((entry) => hasPrivateCursor(entry.variables.after))).toBe(false);
       await win.happyDOM.close();
     });
@@ -536,11 +542,11 @@ describe('installInventoryGuard', () => {
       browse(grid);
       await settle();
       switchView(true);
-      await until(() => rows.length === 1);
+      await until(() => isRead(rows));
       requestRefresh('picker');
       await settle();
       expect(rawDetails[listStateSignal.name]?.[0]).toMatch(/^\{"scope":"grid","name":"[a-z]+","loaded":\d+,"total":(\d+|null)\}$/);
-      expect(rawDetails[listRowsSignal.name]?.[0]).toMatch(/^\{"scope":"grid","viewId":\d+,"slugs":\[.*\],"names":\[.*\]\}$/);
+      expect(rawDetails[listRowsSignal.name]?.[0]).toMatch(/^\{"scope":"grid","viewId":\d+,"head":\[.*\],"tail":\[.*\],"isWhole":(true|false)\}$/);
       expect(rawDetails[refreshResultSignal.name]?.at(-1)).toMatch(/^\{"scope":"picker","outcome":"[a-z]+"\}$/);
       await win.happyDOM.close();
     });
@@ -554,12 +560,14 @@ describe('installInventoryGuard', () => {
       watchList(grid);
       await settle();
       switchView(true);
-      await until(() => rows.length === 1);
+      await until(() => isRead(rows));
       order(reversed);
       await settle();
       const later = watchList({ ...grid, after: createPrivateCursor(1, 2) });
       const fetchedBefore = fetched.length;
       await mutate('bulkUpdateUserCardLock', lock);
+      expect(rows.at(-1)?.head.map(({ isLocked }) => isLocked)).toEqual([false, true, false, false]);
+      order({ viewId: rows.at(-1)!.viewId, revision: 1, descending: [3, 2, 1, 0], ascending: [0, 1, 2, 3], isContinued: true });
       await settle();
       const rowsShown = (later.at(-1)?.data as { userCards: { edges: Row[] } }).userCards.edges;
       expect(rowsShown.map((row) => [row.node.card?.slug, row.node.locked])).toEqual([

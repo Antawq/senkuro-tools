@@ -1,5 +1,5 @@
 import { ApiError, execute, type Transport } from '../shared/graphql';
-import { createListWalk, type WalkPage } from '../shared/list-walk';
+import { createListWalk, type WalkPage, type WalkStep } from '../shared/list-walk';
 import { WALK_MAX_ROUNDS } from '../shared/paging';
 import type { Variables } from './list-families';
 import { CRAWL_OPERATION } from './crawl-document';
@@ -40,12 +40,20 @@ export interface CrawledList {
   pageInfoType: string;
 }
 
+export interface ListPart extends WalkStep<Row> {
+  loaded: number;
+  total: number | null;
+  isWhole: boolean;
+  connectionType: string;
+  pageInfoType: string;
+}
+
 export interface CrawlRequest {
   text: string;
   variables: Variables;
   transport: Transport;
   signal?: AbortSignal;
-  onProgress?: (loaded: number, total: number | null) => void;
+  onPart?: (part: ListPart) => void;
 }
 
 interface Connection {
@@ -88,21 +96,20 @@ function readPage(connection: Connection | null | undefined): WalkPage<Row> {
   };
 }
 
-export async function crawlList({ text, variables, transport, signal, onProgress }: CrawlRequest): Promise<CrawledList> {
+export async function crawlList({ text, variables, transport, signal, onPart }: CrawlRequest): Promise<CrawledList> {
   const walk = createListWalk(keyOf);
   const tailDirection = oppositeOf(variables.orderDirection);
   for (let round = 0; round < WALK_MAX_ROUNDS; round++) {
     const cursors = walk.cursors();
     const ends = { after: cursors.head, [TAIL_CURSOR_VARIABLE]: cursors.tail, [TAIL_DIRECTION_VARIABLE]: tailDirection };
     const { head, tail } = await execute<CrawlAnswer>(null, text, CRAWL_OPERATION, { ...variables, ...ends }, transport, signal);
-    walk.take(readPage(head), readPage(tail));
-    onProgress?.(walk.loadedCount(), walk.totalCount());
-    if (!walk.isDone()) continue;
-    return {
-      rows: walk.rows(),
+    const step = walk.take(readPage(head), readPage(tail));
+    const typeNames = {
       connectionType: typeNameOf(head?.__typename, DEFAULT_CONNECTION_TYPE),
       pageInfoType: typeNameOf(head?.pageInfo?.__typename, DEFAULT_PAGE_INFO_TYPE),
     };
+    onPart?.({ ...step, loaded: walk.loadedCount(), total: walk.totalCount(), isWhole: walk.isDone(), ...typeNames });
+    if (walk.isDone()) return { rows: walk.rows(), ...typeNames };
   }
   throw new ApiError('limit');
 }

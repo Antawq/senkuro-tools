@@ -7,8 +7,8 @@ import type { PageWindow } from '../shared/page-window';
 import { createPageLedger } from '../shared/request-ledger';
 import { LIST_VIEW_ATTRIBUTE, LIST_VIEW_PROTOCOL, listOrderSignal, listRowsSignal, listStateSignal, listViewSignal } from '../shared/list-signal';
 import { GUARD_ATTRIBUTE, GUARD_READY, refreshRequestSignal, refreshResultSignal, type RefreshOutcome } from '../shared/refresh-signal';
-import { listScopeOf, type Variables } from './list-families';
-import { crawlList } from './list-crawl';
+import type { Variables } from './list-families';
+import { crawlList, type CrawledList } from './list-crawl';
 import { crawlDocumentOf } from './crawl-document';
 import { listExchange } from './list-exchange';
 import type { ViewHost } from './list-view';
@@ -17,8 +17,6 @@ import { createUserCardsCache, type UserCardsCache } from './user-cards-cache';
 
 const REDRIVE_POLICY = 'network-only';
 const REDRIVE_MARKER = Symbol('senkutools-redrive');
-const VIEWS_RESTARTED_BY_REFRESH: readonly ListScope[] = ['picker'];
-const CACHED_CRAWL_SCOPES: readonly ListScope[] = ['picker'];
 
 type MarkedContext = OperationContext & { [REDRIVE_MARKER]?: boolean };
 
@@ -55,24 +53,32 @@ function readSiteCache(guard: Guard, operation: Operation): unknown {
   }
 }
 
-function crawlForView(guard: Guard, ...[operation, report, signal]: Parameters<ViewHost['crawl']>): ReturnType<ViewHost['crawl']> {
+const turned = (list: CrawledList): CrawledList => ({ ...list, rows: [...list.rows].reverse() });
+
+function findWholeList(cache: UserCardsCache, variables: Variables): CrawledList | null {
+  const oldestFirst = cache.completeListOf({ ...variables, orderDirection: 'ASC' });
+  return cache.completeListOf(variables) ?? (oldestFirst && turned(oldestFirst));
+}
+
+function crawlForView(guard: Guard, ...[operation, take, signal]: Parameters<ViewHost['crawl']>): ReturnType<ViewHost['crawl']> {
   const crawlDocument = crawlDocumentOf(operation.query);
   const url: unknown = operation.context.url;
   if (!crawlDocument || typeof url !== 'string' || url === '') {
     guard.debug('list view cannot crawl', { hasDocument: crawlDocument !== null, hasUrl: typeof url === 'string' });
-    return Promise.resolve(null);
+    return Promise.resolve(false);
   }
+  const { text, pageSize } = crawlDocument;
   const variables: Variables = operation.variables ?? {};
-  const scope = listScopeOf(variables);
-  const canReuseCache = scope !== null && CACHED_CRAWL_SCOPES.includes(scope);
-  const cachedComplete = canReuseCache ? (guard.cache?.completeListOf(variables) ?? null) : null;
-  if (cachedComplete) {
-    guard.debug('list view reused cached picker list', { rows: cachedComplete.rows.length });
-    report(cachedComplete.rows.length, cachedComplete.rows.length);
-    return Promise.resolve({ ...cachedComplete, pageSize: crawlDocument.pageSize });
+  const { cache } = guard;
+  const whole = cache && findWholeList(cache, variables);
+  if (whole) {
+    const { rows, ...typeNames } = whole;
+    guard.debug('list view reuses a whole list', { rows: rows.length });
+    take({ head: rows, tail: [], loaded: rows.length, total: rows.length, isWhole: true, pageSize, ...typeNames });
+    return Promise.resolve(true);
   }
   const route = guard.pageWindow.location.pathname;
-  const startedEpoch = guard.cache?.mutationEpoch() ?? 0;
+  const startedEpoch = cache?.mutationEpoch() ?? 0;
   const transport: Transport = {
     fetch: (input, init) => guard.pageWindow.fetch(input, init),
     sleep: guard.sleep,
@@ -80,11 +86,9 @@ function crawlForView(guard: Guard, ...[operation, report, signal]: Parameters<V
     endpoint: url,
     ledger: createPageLedger(),
   };
-  return crawlList({ text: crawlDocument.text, variables, transport, signal, onProgress: report }).then((crawled) => {
-    if (canReuseCache && !signal.aborted && guard.cache?.mutationEpoch() === startedEpoch) {
-      guard.cache.storeCompleteList(variables, route, crawled);
-    }
-    return { ...crawled, pageSize: crawlDocument.pageSize };
+  return crawlList({ text, variables, transport, signal, onPart: (part) => take({ ...part, pageSize }) }).then((crawled) => {
+    if (!signal.aborted && cache?.mutationEpoch() === startedEpoch) cache.storeCompleteList(variables, route, crawled);
+    return true;
   });
 }
 
@@ -116,12 +120,12 @@ function refreshOnRequest(guard: Guard, cache: UserCardsCache, listViews: ListVi
   if (!guard.client) return Promise.resolve('nothing');
   const route = guard.pageWindow.location.pathname;
   if (!cache.hasScope(scope, route)) {
-    if (VIEWS_RESTARTED_BY_REFRESH.includes(scope)) listViews.restart(scope);
+    listViews.restart(scope);
     return Promise.resolve('nothing');
   }
   return enqueueRefresh(guard, () => {
     const refreshPromise = cache.refreshScope(scope, route);
-    if (VIEWS_RESTARTED_BY_REFRESH.includes(scope)) listViews.restart(scope);
+    listViews.restart(scope);
     return refreshPromise;
   });
 }

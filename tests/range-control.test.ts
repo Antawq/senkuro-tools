@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { PriceRange } from '../utils/lists/price-range';
+import type { PriceRange } from '../utils/shared/list-filters';
 import { rangeLabelOf, removeRangeControl, syncRangeControl, type RangeView } from '../utils/lists/range-control';
 import { closeToolbarPanels, VIEWPORT_MARGIN_PX } from '../utils/shared/toolbar-panel';
 

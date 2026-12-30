@@ -1,38 +1,27 @@
-import { CARD_ROW_CLASS } from '../shared/cards';
-import { SITE_SEGMENT, SITE_SEGMENT_CONTENT, SITE_SEGMENT_INNER, SITE_TAB, SITE_TAB_ACTIVE, childWithClass, element, writeAttribute } from '../shared/dom';
-import { isListComplete, retriggerPaging } from '../shared/paging-sentinel';
-import { CATALOG_STEP, HEADER, MODAL, PICKER, RESULTS_CLASS } from '../shared/trade-modal';
+import { SITE_SEGMENT, SITE_SEGMENT_CONTENT, SITE_SEGMENT_INNER, SITE_TAB, SITE_TAB_ACTIVE, childWithClass, element } from '../shared/dom';
+import type { ShardView } from '../shared/list-filters';
+import { CATALOG_STEP, HEADER, RESULTS_CLASS } from '../shared/trade-modal';
 
 const SHARD_ROW = '.card-collect-preview--shard';
 const WINDOWS_WITHOUT_SHARDS = ['для переплавки', 'для раскола', CATALOG_STEP];
 
 const SWITCH = 'senkutools-shard-switch';
 const SWITCH_BUTTON = `${SWITCH}__button`;
-export const SHARD_NOTE_CLASS = `${SWITCH}__empty`;
-export const SHARD_VIEW_ATTRIBUTE = 'data-senkutools-shard-view';
 const GROUP_LABEL = 'Что показывать';
-
-export type ShardView = 'all' | 'cards' | 'shards';
 
 const VIEW_LABELS: Record<ShardView, string> = { all: 'Все', cards: 'Карты', shards: 'Осколки' };
 
 const VIEWS = Object.keys(VIEW_LABELS) as ShardView[];
 
-const EMPTY_TEXTS: Record<ShardView, string | null> = { all: null, cards: 'Нет карт', shards: 'Нет осколков' };
-
-const viewsByModal = new WeakMap<Element, ShardView>();
-
-export type ShardSelect = (modal: Element, view: ShardView) => void;
-
-const markActive = (shardSwitch: Element, view: ShardView) => {
+function markActive(shardSwitch: Element, view: ShardView): void {
   for (const button of shardSwitch.querySelectorAll<HTMLButtonElement>(`.${SWITCH_BUTTON}`)) {
     const isActive = button.dataset.senkutoolsShardOption === view;
     button.classList.toggle(SITE_TAB_ACTIVE, isActive);
     button.setAttribute('aria-pressed', String(isActive));
   }
-};
+}
 
-const createShardSwitch = (view: ShardView, select: (next: ShardView) => void): HTMLElement => {
+function createShardSwitch(select: (view: ShardView) => void): HTMLElement {
   const shardSwitch = element('div', `${SWITCH} ${SITE_SEGMENT}`);
   shardSwitch.setAttribute('role', 'group');
   shardSwitch.setAttribute('aria-label', GROUP_LABEL);
@@ -48,86 +37,22 @@ const createShardSwitch = (view: ShardView, select: (next: ShardView) => void): 
   }
   inner.append(content);
   shardSwitch.append(inner);
-  markActive(shardSwitch, view);
   return shardSwitch;
-};
+}
 
-const emptyTextOf = (results: Element, view: ShardView): string | null => {
-  if (view === 'all') return null;
-  const wantsShards = view === 'shards';
-  const rows = [...results.querySelectorAll(`.${CARD_ROW_CLASS}`)];
-  const isViewEmpty = rows.length > 0 && rows.every((row) => row.matches(SHARD_ROW) !== wantsShards);
-  return isViewEmpty && isListComplete(results) ? EMPTY_TEXTS[view] : null;
-};
-
-export const isShardHidden = (picker: Element, row: Element): boolean => {
-  const view = picker.getAttribute(SHARD_VIEW_ATTRIBUTE);
-  if (view === 'cards') return row.matches(SHARD_ROW);
-  return view === 'shards' && !row.matches(SHARD_ROW);
-};
-
-const canListShards = (modal: Element): boolean => {
+const isShardWindow = (modal: Element): boolean => {
   const header = modal.querySelector(HEADER)?.textContent ?? '';
   return header.trim() !== '' && !WINDOWS_WITHOUT_SHARDS.some((phrase) => header.includes(phrase));
 };
 
-const syncEmptyNote = (picker: HTMLElement, shardSwitch: Element, text: string | null) => {
-  const note = childWithClass(picker, SHARD_NOTE_CLASS);
-  if (text === null) note?.remove();
-  else if (note) note.textContent = text;
-  else shardSwitch.after(element('div', SHARD_NOTE_CLASS, text));
-};
+export const canListShards = (modal: Element): boolean => isShardWindow(modal) || modal.querySelector(`.${RESULTS_CLASS} ${SHARD_ROW}`) !== null;
 
-const clearShardSwitch = (picker: HTMLElement) => {
-  childWithClass(picker, SWITCH)?.remove();
-  childWithClass(picker, SHARD_NOTE_CLASS)?.remove();
-  picker.removeAttribute(SHARD_VIEW_ATTRIBUTE);
-};
+export const removeShardSwitch = (picker: Element): void => childWithClass(picker, SWITCH)?.remove();
 
-const placeShardSwitch = (picker: HTMLElement, results: Element, shardSwitch: Element) => {
-  const note = childWithClass(picker, SHARD_NOTE_CLASS);
-  if (results.previousElementSibling === (note ?? shardSwitch)) return;
-  results.before(shardSwitch);
-  if (note) shardSwitch.after(note);
-};
-
-const showView = (picker: HTMLElement, results: Element, view: ShardView) => {
-  writeAttribute(picker, SHARD_VIEW_ATTRIBUTE, view === 'all' ? null : view);
-  if (view === 'all') return;
-  retriggerPaging(results);
-};
-
-const syncPicker = (modal: Element, picker: HTMLElement, onSelect?: ShardSelect) => {
+export function syncShardSwitch(picker: Element, view: ShardView, select: (view: ShardView) => void): void {
   const results = childWithClass(picker, RESULTS_CLASS);
-  if (!results || (results.querySelector(SHARD_ROW) === null && !canListShards(modal))) return clearShardSwitch(picker);
-  const view = viewsByModal.get(modal) ?? 'all';
-  const shardSwitch =
-    childWithClass(picker, SWITCH) ??
-    createShardSwitch(view, (next) => {
-      viewsByModal.set(modal, next);
-      syncPicker(modal, picker, onSelect);
-      onSelect?.(modal, next);
-    });
-  placeShardSwitch(picker, results, shardSwitch);
+  if (!results) return removeShardSwitch(picker);
+  const shardSwitch = childWithClass(picker, SWITCH) ?? createShardSwitch(select);
+  if (results.previousElementSibling !== shardSwitch) results.before(shardSwitch);
   markActive(shardSwitch, view);
-  syncEmptyNote(picker, shardSwitch, emptyTextOf(results, view));
-  showView(picker, results, view);
-};
-
-export function updateShardSwitches(pageDocument: Document = document, onSelect?: ShardSelect): void {
-  for (const modal of pageDocument.querySelectorAll(MODAL)) {
-    for (const picker of modal.querySelectorAll<HTMLElement>(PICKER)) syncPicker(modal, picker, onSelect);
-  }
 }
-
-export function applyShardView(toolbar: Element, view: ShardView, onSelect?: ShardSelect): void {
-  const modal = toolbar.closest(MODAL);
-  if (!modal) return;
-  viewsByModal.set(modal, view);
-  for (const picker of modal.querySelectorAll<HTMLElement>(PICKER)) syncPicker(modal, picker, onSelect);
-}
-
-export const createShardSwitches = (onSelect: ShardSelect) => ({
-  sync: () => updateShardSwitches(document, onSelect),
-  applyView: (toolbar: Element, view: ShardView) => applyShardView(toolbar, view, onSelect),
-});

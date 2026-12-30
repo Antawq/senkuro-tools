@@ -40,6 +40,16 @@ describe('createListWalk', () => {
     expect(walk.cursors()).toEqual({ head: 'card-10', tail: 'card-48' });
   });
 
+  it('tells which rows are new at each end, so a reader can show them before the rest is there', () => {
+    const ids = cardIds(24);
+    const walk = createWalk();
+    const first = walk.take(pageFrom(ids, null, 'head', PAGE_SIZE), pageFrom(ids, null, 'tail', PAGE_SIZE));
+    expect(first).toEqual({ head: ids.slice(0, 10), tail: ids.slice(14).reverse() });
+    const { head, tail } = walk.cursors();
+    const second = walk.take(pageFrom(ids, head, 'head', PAGE_SIZE), pageFrom(ids, tail, 'tail', PAGE_SIZE));
+    expect(second).toEqual({ head: ids.slice(10, 14), tail: [] });
+  });
+
   it('counts what it has and what the server says there is', () => {
     const ids = cardIds(57);
     const walk = createWalk();

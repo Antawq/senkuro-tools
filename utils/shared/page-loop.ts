@@ -24,6 +24,7 @@ export interface PageLoopHost {
 }
 
 export interface PageLoop {
+  start: (features: readonly PageFeature[]) => void;
   schedule: () => void;
   syncAll: () => void;
   stop: () => void;
@@ -37,9 +38,9 @@ function runFeature(feature: PageFeature, frame: PageFrame): void {
   }
 }
 
-export function createPageLoop(features: readonly PageFeature[], { root, nextFrame, readInputs }: PageLoopHost): PageLoop {
+export function createPageLoop({ root, nextFrame, readInputs }: PageLoopHost): PageLoop {
   const waitingCards = new Set<HTMLAnchorElement>();
-  const places = new Set(features.map(({ place }) => place));
+  let features: readonly PageFeature[] = [];
   let presentPlaces = new Set<string>();
   let isScheduled = false;
 
@@ -66,14 +67,16 @@ export function createPageLoop(features: readonly PageFeature[], { root, nextFra
     waitingCards.clear();
     const frame = { ...readInputs(), cards };
     const leftPlaces = presentPlaces;
-    presentPlaces = new Set([...places].filter((place) => root.querySelector(place) !== null));
+    presentPlaces = new Set([...new Set(features.map(({ place }) => place))].filter((place) => root.querySelector(place) !== null));
     for (const feature of features) if (presentPlaces.has(feature.place) || leftPlaces.has(feature.place)) runFeature(feature, frame);
     observer.takeRecords();
   };
 
-  observer.observe(root, { childList: true, subtree: true, characterData: true });
-
   return {
+    start: (startedFeatures) => {
+      features = startedFeatures;
+      observer.observe(root, { childList: true, subtree: true, characterData: true });
+    },
     schedule,
     syncAll: () => sync([...root.querySelectorAll<HTMLAnchorElement>(CARD_LINK)]),
     stop: () => observer.disconnect(),

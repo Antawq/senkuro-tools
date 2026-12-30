@@ -1,66 +1,49 @@
-import { PRICE_DECIMALS, effectivePrice } from '../shared/cards';
-import type { Database } from '../shared/database';
-import type { ViewSort } from '../shared/list-signal';
-import { isInRange, type PriceRange } from './price-range';
+import type { ListOrder, RowFacts, ViewSort } from '../shared/list-signal';
 
-interface Entry {
+export interface RowShelf {
+  head: RowFacts[];
+  tail: RowFacts[];
+}
+
+export type ListOrders = Pick<ListOrder, 'descending' | 'ascending'>;
+
+interface Place {
   index: number;
+  row: RowFacts;
+}
+
+interface PricedPlace extends Place {
   price: number | null;
 }
 
+const placesOf = ({ head, tail }: RowShelf): Place[] => [
+  ...head.map((row, index) => ({ index, row })),
+  ...tail.map((row, index) => ({ index: -index - 1, row })).reverse(),
+];
+
 const createPriceComparator =
   (isDescending: boolean) =>
-  (left: Entry, right: Entry): number => {
+  (left: { price: number | null }, right: { price: number | null }): number => {
     if (left.price === null || right.price === null) return Number(left.price === null) - Number(right.price === null);
     return isDescending ? right.price - left.price : left.price - right.price;
   };
 
-export const createPriceLookup =
-  (database: Database, commission: boolean) =>
-  (slug: string): number | null => {
-    const entry = database[slug];
-    return entry && Number.isFinite(entry.price) ? Number(effectivePrice(entry.price, commission).toFixed(PRICE_DECIMALS)) : null;
-  };
-
-export function priceOrder(slugs: (string | null)[], priceBySlug: (slug: string) => number | null, isDescending: boolean): number[] {
-  const entries = slugs.map((slug, index): Entry => ({ index, price: slug === null ? null : priceBySlug(slug) }));
-  const order: number[] = new Array<number>(slugs.length);
-  [...entries].sort(createPriceComparator(isDescending)).forEach((entry, position) => {
-    order[entry.index] = position;
-  });
-  return order;
+export function priceRanks(prices: readonly (number | null)[], isDescending: boolean): number[] {
+  const ranks: number[] = new Array<number>(prices.length);
+  prices
+    .map((price, index) => ({ price, index }))
+    .sort(createPriceComparator(isDescending))
+    .forEach(({ index }, rank) => {
+      ranks[index] = rank;
+    });
+  return ranks;
 }
 
-function sortedIndices(slugs: (string | null)[], priceBySlug: (slug: string) => number | null, isDescending: boolean): number[] {
-  const indices: number[] = new Array<number>(slugs.length);
-  priceOrder(slugs, priceBySlug, isDescending).forEach((position, index) => {
-    indices[position] = index;
-  });
-  return indices;
-}
+const indexesOf = (places: readonly Place[]): number[] => places.map(({ index }) => index);
 
-export interface ListOrders {
-  descending: number[];
-  ascending: number[];
-}
-
-export function listOrders(
-  slugs: (string | null)[],
-  priceBySlug: (slug: string) => number | null,
-  sort: ViewSort,
-  range: PriceRange | null,
-  isNamed: (index: number) => boolean = () => true
-): ListOrders {
-  const isShown = (index: number): boolean => {
-    const slug = slugs[index] ?? null;
-    return (range === null || isInRange(slug === null ? null : priceBySlug(slug), range)) && isNamed(index);
-  };
-  if (sort === 'site') {
-    const shown = slugs.map((_slug, index) => index).filter(isShown);
-    return { descending: shown, ascending: [...shown] };
-  }
-  return {
-    descending: sortedIndices(slugs, priceBySlug, true).filter(isShown),
-    ascending: sortedIndices(slugs, priceBySlug, false).filter(isShown),
-  };
+export function listOrders(shelf: RowShelf, sort: ViewSort, isShown: (row: RowFacts) => boolean, priceOf: (row: RowFacts) => number | null): ListOrders {
+  const shown = placesOf(shelf).filter(({ row }) => isShown(row));
+  if (sort === 'site') return { descending: indexesOf(shown), ascending: indexesOf(shown).reverse() };
+  const priced: PricedPlace[] = shown.map((place) => ({ ...place, price: priceOf(place.row) }));
+  return { descending: indexesOf([...priced].sort(createPriceComparator(true))), ascending: indexesOf([...priced].sort(createPriceComparator(false))) };
 }

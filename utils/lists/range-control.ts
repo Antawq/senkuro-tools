@@ -2,7 +2,8 @@ import { element } from '../shared/dom';
 import { PRICE_FILTER_CLASS } from '../shared/price-filter-nodes';
 import { chevronIcon, closeIcon, priceTagIcon, resetIcon } from '../shared/svg';
 import { createPanelShell, setPanelOpen } from '../shared/toolbar-panel';
-import { createRange, formatBound, isReversed, parseBound, type PriceRange } from './price-range';
+import type { PriceRange } from '../shared/list-filters';
+import { createRange, formatBound, isReversed, parseBound } from './price-range';
 
 const TRIGGER_CLASS = `${PRICE_FILTER_CLASS}__trigger`;
 const PANEL_CLASS = `${PRICE_FILTER_CLASS}__panel`;

@@ -1,7 +1,7 @@
 import { element } from '../shared/dom';
-import { canFilterLists } from '../shared/list-filters';
+import { canFilterLists, type ChangeList } from '../shared/list-filters';
 import { SEARCH_CLASS } from '../shared/modal-filter-nodes';
-import { createSearchField, showSearchField, type ListSearch, type SearchField, type SearchFieldHost } from '../shared/search-field';
+import { createSearchField, showSearchField, type SearchField, type SearchFieldHost } from '../shared/search-field';
 import { DECK_RESULTS, DECK_TOOLBAR, USER_CARD_FILTERS } from '../shared/site-places';
 import { searchIcon } from '../shared/svg';
 import { createToolbarControls } from '../shared/toolbar-controls';
@@ -71,12 +71,12 @@ function removeControl(state: SearchState): void {
   Object.assign(state, createState());
 }
 
-function show(state: SearchState, field: SearchField, toolbar: Element, { search }: ListSearch): void {
+function show(state: SearchState, field: SearchField, toolbar: Element, changeList: ChangeList): void {
   showSearchField(field, state);
-  search(toolbar, state.hasFailed ? '' : state.query);
+  changeList(toolbar, { search: state.hasFailed ? null : state.query });
 }
 
-function syncPlace(place: SearchPlace, state: SearchState, pageDocument: Document, listSearch: ListSearch): void {
+function syncPlace(place: SearchPlace, state: SearchState, pageDocument: Document, changeList: ChangeList): void {
   const key = place.keyOf(pageDocument);
   const toolbar = pageDocument.querySelector(place.toolbar);
   if (!key || !toolbar || !canFilterLists(pageDocument)) return removeControl(state);
@@ -85,29 +85,29 @@ function syncPlace(place: SearchPlace, state: SearchState, pageDocument: Documen
   state.toolbar = toolbar;
   const ask = (patch: Partial<SearchState>) => {
     Object.assign(state, patch, { hasFailed: false });
-    show(state, control.field, toolbar, listSearch);
+    show(state, control.field, toolbar, changeList);
   };
   const host: SearchFieldHost = {
     change: (query) => ask({ query }),
     retry: () => ask({}),
-    enter: () => listSearch.enter(toolbar),
-    leave: () => listSearch.leave(toolbar),
+    enter: () => changeList(toolbar, { isSearchEntered: true }),
+    leave: () => changeList(toolbar, { isSearchEntered: false }),
   };
   const control = controls.place(toolbar, () => createControl(host), place.laterControls);
   for (const duplicate of toolbar.querySelectorAll<HTMLElement>(`:scope > .${SEARCH_CLASS}`)) {
     if (duplicate !== control.wrapper) duplicate.remove();
   }
-  show(state, control.field, toolbar, listSearch);
+  show(state, control.field, toolbar, changeList);
 }
 
-export function syncInventorySearch(pageDocument: Document, listSearch: ListSearch): void {
-  for (const [place, state] of searchStates) syncPlace(place, state, pageDocument, listSearch);
+export function syncInventorySearch(pageDocument: Document, changeList: ChangeList): void {
+  for (const [place, state] of searchStates) syncPlace(place, state, pageDocument, changeList);
 }
 
 export function failInventorySearch(toolbar: Element): void {
   const state = [...searchStates.values()].find((candidate) => candidate.toolbar === toolbar);
   const field = controls.find(toolbar)?.field;
-  if (!state || !field) return;
+  if (!state || !field || state.query === '') return;
   state.hasFailed = true;
   showSearchField(field, state);
 }

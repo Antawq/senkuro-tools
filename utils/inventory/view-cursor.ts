@@ -1,6 +1,5 @@
 import { stringifyVariables } from '@urql/core';
 
-import type { ViewSort } from '../shared/list-signal';
 import { CURSOR_KEY, type Variables } from './list-families';
 
 const CURSOR_PREFIX = 'senkutools:price:';
@@ -24,10 +23,10 @@ export function readCursor(after: unknown): PrivateCursor | null {
   return { version: Number(version), offset: Number(offset) };
 }
 
-const isKeyName = (name: string, sort: ViewSort): boolean => name !== CURSOR_KEY && (sort === 'site' || name !== DIRECTION_KEY);
+const NAMES_OUTSIDE_KEY = [CURSOR_KEY, DIRECTION_KEY];
 
-export const viewKeyOf = (variables: Variables, sort: ViewSort): string =>
-  stringifyVariables(Object.fromEntries(Object.entries(variables).filter(([name]) => isKeyName(name, sort))));
+export const viewKeyOf = (variables: Variables): string =>
+  stringifyVariables(Object.fromEntries(Object.entries(variables).filter(([name]) => !NAMES_OUTSIDE_KEY.includes(name))));
 
 const fieldNamesOf = (name: string, value: unknown): string[] =>
   value && typeof value === 'object' && !Array.isArray(value) ? Object.keys(value).map((field) => `${name}.${field}`) : [];

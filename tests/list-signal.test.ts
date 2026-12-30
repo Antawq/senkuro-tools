@@ -56,18 +56,18 @@ describe('the state', () => {
   it('is not read when the list, the name or the count is not one', () => {
     for (const detail of [
       '{"scope":"grid","name":"done","loaded":0}',
-      '{"scope":"grid","name":"ready","loaded":-1}',
-      '{"scope":"grid","name":"ready","loaded":1.5}',
-      '{"scope":"grid","name":"ready"}',
-      '{"name":"ready","loaded":0}',
+      '{"scope":"grid","name":"loading","loaded":-1}',
+      '{"scope":"grid","name":"loading","loaded":1.5}',
+      '{"scope":"grid","name":"loading"}',
+      '{"name":"loading","loaded":0}',
       'nonsense',
       undefined,
     ]) {
       expect(listStateSignal.read(event(detail))).toBeNull();
     }
-    expect(listStateSignal.read(event('{"scope":"grid","name":"ready","loaded":3,"total":"7"}'))).toEqual({
+    expect(listStateSignal.read(event('{"scope":"grid","name":"loading","loaded":3,"total":"7"}'))).toEqual({
       scope: 'grid',
-      name: 'ready',
+      name: 'loading',
       loaded: 3,
       total: null,
     });
@@ -75,53 +75,49 @@ describe('the state', () => {
 });
 
 describe('the rows', () => {
-  it('carry the list and the view they belong to and the slugs in the order of the list, with a null for a card without one', () => {
-    const rows: ScopedRows = { scope: 'picker', viewId: 4, slugs: ['a-a', null, 'b-b'], names: ['Имя Name', null, null] };
+  const fact = { slug: 'a-a', names: 'Имя Name', isShard: false, isLocked: true };
+
+  it('carry the list and the view they belong to and what is known of each card, from both ends of the list', () => {
+    const rows: ScopedRows = { scope: 'picker', viewId: 4, head: [fact], tail: [{ slug: null, names: null, isShard: true, isLocked: false }], isWhole: false };
     expect(listRowsSignal.read(event(listRowsSignal.encode(rows)))).toEqual(rows);
   });
 
-  it.each(['', ',"names":["one"]', ',"names":[1,2]', ',"names":"text"'])(
-    'are read without the names when a page script of another version sends%s',
-    (names) => {
-      expect(listRowsSignal.read(event(`{"scope":"grid","viewId":1,"slugs":["a-a","b-b"]${names}}`))).toEqual({
-        scope: 'grid',
-        viewId: 1,
-        slugs: ['a-a', 'b-b'],
-        names: [null, null],
-      });
-    }
-  );
-
-  it('are not read when the slugs are not slugs or the list is not named', () => {
-    for (const detail of [
-      '{"scope":"grid","viewId":1,"slugs":[1]}',
-      '{"scope":"grid","viewId":1,"slugs":"a"}',
-      '{"scope":"grid","viewId":-1,"slugs":[]}',
-      '{"scope":"grid","slugs":[]}',
-      '{"viewId":1,"slugs":[]}',
-      'nonsense',
+  it('are not read when a card is not described, an end is missing or the list is not named', () => {
+    const rows = { scope: 'grid', viewId: 1, head: [fact], tail: [], isWhole: true };
+    expect(listRowsSignal.read(event(JSON.stringify(rows)))).toEqual(rows);
+    for (const change of [
+      { head: [{ ...fact, slug: 1 }] },
+      { head: [{ ...fact, isLocked: undefined }] },
+      { head: [null] },
+      { tail: undefined },
+      { tail: 'a' },
+      { isWhole: undefined },
+      { viewId: -1 },
+      { scope: undefined },
     ]) {
-      expect(listRowsSignal.read(event(detail))).toBeNull();
+      expect(listRowsSignal.read(event(JSON.stringify({ ...rows, ...change })))).toBeNull();
     }
   });
 });
 
 describe('the order', () => {
-  it('carries the list, both directions for the view and the revision of the prices', () => {
-    const order: ScopedOrder = { scope: 'grid', viewId: 4, revision: 2, descending: [2, 0, 1], ascending: [1, 0, 2] };
+  const order: ScopedOrder = { scope: 'grid', viewId: 4, revision: 2, isContinued: false, descending: [2, 0, -1], ascending: [-1, 0, 2] };
+
+  it('carries the list, both directions for the view, the revision and whether the question is the same', () => {
     expect(listOrderSignal.read(event(listOrderSignal.encode(order)))).toEqual(order);
   });
 
   it('is not read when a part is missing or is not a list of places', () => {
-    for (const detail of [
-      '{"scope":"grid","viewId":1,"revision":1,"descending":[0]}',
-      '{"scope":"grid","viewId":1,"revision":1,"descending":[0],"ascending":["0"]}',
-      '{"scope":"grid","viewId":1,"revision":1.5,"descending":[0],"ascending":[0]}',
-      '{"scope":"grid","viewId":1,"revision":1,"descending":[-1],"ascending":[0]}',
-      '{"viewId":1,"revision":1,"descending":[0],"ascending":[0]}',
-      'nonsense',
+    for (const change of [
+      { ascending: undefined },
+      { ascending: ['0'] },
+      { descending: [0.5] },
+      { revision: 1.5 },
+      { isContinued: undefined },
+      { scope: undefined },
     ]) {
-      expect(listOrderSignal.read(event(detail))).toBeNull();
+      expect(listOrderSignal.read(event(JSON.stringify({ ...order, ...change })))).toBeNull();
     }
+    expect(listOrderSignal.read(event('nonsense'))).toBeNull();
   });
 });

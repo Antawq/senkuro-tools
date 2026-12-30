@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { createRange, formatBound, isInRange, isReversed, parseBound, rangeKeyOf, readRange, writeRange } from '../utils/lists/price-range';
+import { createRange, formatBound, isInRange, isReversed, parseBound, rangeKeyOf, readRangeKey } from '../utils/lists/price-range';
 
 describe('parseBound', () => {
   it('reads a number typed with a comma or a point, with spaces between the digits', () => {
@@ -55,33 +55,23 @@ describe('isInRange', () => {
   });
 });
 
-describe('the range on a toolbar', () => {
-  it('is written once and read back as the same range', () => {
-    const toolbar = document.createElement('div');
+describe('the key of a range', () => {
+  it('is read back as the same range', () => {
     for (const range of [
       { min: 1.5, max: 20 },
       { min: null, max: 20 },
       { min: 0, max: null },
     ]) {
-      writeRange(toolbar, range);
-      expect(readRange(toolbar)).toEqual(range);
+      expect(readRangeKey(rangeKeyOf(range))).toEqual(range);
     }
-    expect(toolbar.getAttribute('data-senkutools-price-range')).toBe('0:');
+    expect(rangeKeyOf({ min: 0, max: null })).toBe('0:');
   });
 
-  it('is taken off by no range, and read as no range when it is missing or not one', () => {
-    const toolbar = document.createElement('div');
-    writeRange(toolbar, { min: 1, max: 2 });
-    writeRange(toolbar, null);
-    expect(toolbar.hasAttribute('data-senkutools-price-range')).toBe(false);
-    expect(readRange(toolbar)).toBeNull();
-    for (const text of ['', ':', 'a:b', '1:2:3', '5', '50:10']) {
-      toolbar.setAttribute('data-senkutools-price-range', text);
-      expect(readRange(toolbar), text).toBeNull();
-    }
+  it('is no range when it is missing or not one', () => {
+    for (const text of [null, '', ':', 'a:b', '1:2:3', '5', '50:10']) expect(readRangeKey(text), String(text)).toBeNull();
   });
 
-  it('has a key that tells ranges apart and is null for no range', () => {
+  it('tells ranges apart and is null for no range', () => {
     expect(rangeKeyOf(null)).toBeNull();
     expect(rangeKeyOf({ min: 1, max: null })).not.toBe(rangeKeyOf({ min: null, max: 1 }));
     expect(formatBound(null)).toBe('');

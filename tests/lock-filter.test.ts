@@ -1,30 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { LockView } from '../utils/shared/list-filters';
 import { lockIcon } from '../utils/shared/svg';
-import {
-  EMPTY_LOCK_TEXTS,
-  isHiddenByLock,
-  isRowLocked,
-  LOCK_LABELS,
-  LOCK_TITLES,
-  removeLockControl,
-  SITE_LOCK_PATH,
-  syncLockControl,
-  type LockView,
-} from '../utils/trades/lock-filter';
-
-const SITE_ICON_PATH =
-  'M240-80q-33 0-56.5-23.5T160-160v-400q0-33 23.5-56.5T240-640h40v-80q0-83 58.5-141.5T480-920t141.5 58.5T680-720v80h40q33 0 56.5 23.5T800-560v400q0 33-23.5 56.5T720-80zm240-200q33 0 56.5-23.5T560-360t-23.5-56.5T480-440t-56.5 23.5T400-360t23.5 56.5T480-280M360-640h240v-80q0-50-35-85t-85-35-85 35-35 85z';
-
-const lockTag = (path: string = SITE_ICON_PATH) =>
-  `<div class="card-collect-preview__status"><span class="tag tag-size--md tag--dark"><svg viewBox="0 -960 960 960"><path d="${path}"></path></svg> 3 карты</span></div>`;
-
-const row = (status: string) => `<div class="card-collect-preview" data-id="row"><a class="card-collect" href="/cards/a-f"></a>${status}</div>`;
-
-const rowOf = (status: string): Element => {
-  document.body.innerHTML = row(status);
-  return document.querySelector('[data-id="row"]') as Element;
-};
+import { LOCK_LABELS, LOCK_TITLES, removeLockControl, syncLockControl } from '../utils/trades/lock-filter';
 
 const toolbarHtml = (extra = '') =>
   `<div class="modal-trade__header-form"><button id="sort">По дате получения</button><button id="direction">Сначала</button>${extra}</div>`;
@@ -56,48 +34,6 @@ const choose = (view: LockView) => {
 
 beforeEach(() => {
   document.body.innerHTML = toolbarHtml();
-});
-
-describe('the lock the site draws on a card row', () => {
-  it('is the site lock path itself', () => {
-    expect(SITE_LOCK_PATH).toBe(SITE_ICON_PATH);
-  });
-
-  it('marks a row whose status holds that icon, with or without a quantity beside it', () => {
-    expect(isRowLocked(rowOf(lockTag()))).toBe(true);
-    expect(isRowLocked(rowOf(`<div class="card-collect-preview__status"><span class="tag"><svg><path d="${SITE_ICON_PATH}"></path></svg></span></div>`))).toBe(
-      true
-    );
-  });
-
-  it.each([
-    ['no status at all', ''],
-    ['a quantity tag with no icon', '<div class="card-collect-preview__status"><span class="tag">3 карты</span></div>'],
-    ['another icon in the status', lockTag('M480-424 284-228q-11 11-28 11t-28-11')],
-    ['an icon that only starts like the lock', lockTag(`${SITE_ICON_PATH.slice(0, 120)}z`)],
-    ['the lock outside the status', `<div class="card-collect-preview__front"><svg><path d="${SITE_ICON_PATH}"></path></svg></div>`],
-    ['a class that only holds the letters "lock"', '<div class="card-collect-preview__status unblock block-lock"><span class="tag">3 карты</span></div>'],
-  ])('leaves a row with %s alone', (_name, status) => {
-    expect(isRowLocked(rowOf(status))).toBe(false);
-  });
-
-  it('reads only the status of the row itself, not one nested deeper', () => {
-    document.body.innerHTML = row(`<div class="nested"><div class="card-collect-preview__status"><svg><path d="${SITE_ICON_PATH}"></path></svg></div></div>`);
-    expect(isRowLocked(document.querySelector('[data-id="row"]') as Element)).toBe(false);
-  });
-});
-
-describe('what each view hides', () => {
-  it.each([
-    ['all', true, false],
-    ['all', false, false],
-    ['unlocked', true, true],
-    ['unlocked', false, false],
-    ['locked', true, false],
-    ['locked', false, true],
-  ] as const)('the %s view with a locked row %s hides it: %s', (view, isLocked, hides) => {
-    expect(isHiddenByLock(view, rowOf(isLocked ? lockTag() : ''))).toBe(hides);
-  });
 });
 
 describe('the lock control', () => {
@@ -279,8 +215,7 @@ describe('the lock control', () => {
 });
 
 describe('the interface strings of the lock filter', () => {
-  it('keeps the labels and the empty notes', () => {
+  it('keeps the labels', () => {
     expect(LOCK_LABELS).toEqual({ all: 'Все карты', unlocked: 'Без замка', locked: 'С замком' });
-    expect(EMPTY_LOCK_TEXTS).toEqual({ unlocked: 'Нет доступных карт (все заблокированы)', locked: 'Нет заблокированных карт' });
   });
 });

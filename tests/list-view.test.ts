@@ -5,7 +5,7 @@ import { Client, gql, makeErrorResult, makeResult, type Operation, type Operatio
 import type { Variables } from '../utils/inventory/list-families';
 import type { Row } from '../utils/inventory/list-crawl';
 import { createPrivateCursor } from '../utils/inventory/view-cursor';
-import { createListView, createViewCounters, type PageAnswer, type ViewHost, type ViewList } from '../utils/inventory/list-view';
+import { createListView, createViewCounters, type PageAnswer, type ViewHost, type ViewPart } from '../utils/inventory/list-view';
 import type { ListScope } from '../utils/shared/list-scope';
 import type { ListRows, ListState } from '../utils/shared/list-signal';
 
@@ -50,12 +50,20 @@ const mutationOf = (name: string, variables: Variables, data: Record<string, unk
 
 const rowOf = (slug: string, modifier = 0, locked = false): Row => ({ node: { modifier, locked, card: { id: `id-${slug}`, slug } } });
 
-const listOf = (slugs: string[], pageSize = 2): ViewList => ({
-  rows: slugs.map((slug) => rowOf(slug)),
+const partOf = (head: string[], tail: string[] = [], isWhole = false): ViewPart => ({
+  head: head.map((slug) => rowOf(slug)),
+  tail: tail.map((slug) => rowOf(slug)),
+  loaded: head.length + tail.length,
+  total: 100,
+  isWhole,
   connectionType: 'ConnectionOfCards',
   pageInfoType: 'PageInfoOfCards',
-  pageSize,
+  pageSize: 2,
 });
+
+const listOf = (slugs: string[]): ViewPart => ({ ...partOf(slugs, [], true), total: slugs.length });
+
+const slugsIn = (rows: ListRows | undefined): (string | null)[] => (rows ? [...rows.head, ...[...rows.tail].reverse()].map(({ slug }) => slug) : []);
 
 const SLUGS = ['a', 'b', 'c', 'd', 'e'];
 const DESCENDING = [2, 0, 4, 1, 3];
@@ -63,9 +71,9 @@ const ASCENDING = [3, 1, 4, 0, 2];
 
 interface Crawl {
   operation: Operation;
-  report: (loaded: number, total: number | null) => void;
+  take: (part: ViewPart) => void;
   signal: AbortSignal;
-  finish: (list: ViewList | null) => void;
+  finish: (list: ViewPart | null) => void;
   fail: () => void;
 }
 
@@ -76,9 +84,13 @@ const rig = ({ isReady = true, scope = 'grid' }: { isReady?: boolean; scope?: Li
   const crawls: Crawl[] = [];
   const host: ViewHost = {
     isReady: () => isReady,
-    crawl: (operation, report, signal) =>
-      new Promise((finish, reject) => {
-        crawls.push({ operation, report, signal, finish, fail: () => reject(new Error('crawl failed')) });
+    crawl: (operation, take, signal) =>
+      new Promise((resolve, reject) => {
+        const finish = (list: ViewPart | null): void => {
+          if (list) take(list);
+          resolve(list !== null);
+        };
+        crawls.push({ operation, take, signal, finish, fail: () => reject(new Error('crawl failed')) });
       }),
     redrive: (operation) => void redrives.push(operation),
     publishState: (state) => void states.push(state),
@@ -105,13 +117,20 @@ const served = async (variables: Variables = gridVariables()) => {
   harness.view.start('price');
   harness.crawls[0]?.finish(listOf(SLUGS));
   await settle();
-  harness.view.receiveOrder({ viewId: harness.rows[0]?.viewId ?? -1, revision: 1, descending: DESCENDING, ascending: ASCENDING });
+  harness.view.receiveOrder({ viewId: harness.rows[0]?.viewId ?? -1, revision: 1, isContinued: false, descending: DESCENDING, ascending: ASCENDING });
   return harness;
 };
 
 const slugsOf = (answer: PageAnswer | null): string[] => (answer?.userCards.edges ?? []).map((row) => String(row.node.card?.slug));
 
 const lockedOf = (answer: PageAnswer | null): unknown[] => (answer?.userCards.edges ?? []).map((row) => row.node.locked);
+
+const change = (harness: Awaited<ReturnType<typeof served>>, mutation: OperationResult): void => {
+  const sentCount = harness.rows.length;
+  harness.view.handleMutation(mutation);
+  const sent = harness.rows[sentCount];
+  if (sent) harness.view.receiveOrder({ viewId: sent.viewId, revision: 1, isContinued: true, descending: DESCENDING, ascending: ASCENDING });
+};
 
 const forged = (): OperationResult => mutationOf('forgeCards', { input: {} }, { forgeCards: { userId: 'USER:1' } });
 
@@ -157,22 +176,37 @@ describe('starting', () => {
     expect(crawls[0]?.operation.key).toBe(2);
     expect(crawls[0]?.operation.context.suspense).toBe(true);
     expect(states).toEqual([{ name: 'loading', loaded: 0, total: null }]);
-    crawls[0]?.report(40, 100);
+    crawls[0]?.take({ ...partOf(['a']), loaded: 40 });
     expect(states.at(-1)).toEqual({ name: 'loading', loaded: 40, total: 100 });
   });
 
-  it('hands the slugs of the list over, in the order it was crawled, once it has it', async () => {
-    const { rows } = await crawled(['a', 'b', 'c']);
-    expect(rows).toEqual([{ viewId: 1, slugs: ['a', 'b', 'c'], names: [null, null, null] }]);
+  it('hands over every part as it comes: the slug of each card, whether it is a shard and whether it is locked', () => {
+    const { view, crawls, rows } = rig();
+    view.watch(listOperation(gridVariables()));
+    view.start('site');
+    crawls[0]?.take({ ...partOf([]), head: [rowOf('a', 0, true)], tail: [rowOf('z', 1)] });
+    crawls[0]?.take(partOf(['b'], [], true));
+    const plain = { names: null, isShard: false, isLocked: false };
+    expect(rows).toEqual([
+      { viewId: 1, head: [{ ...plain, slug: 'a', isLocked: true }], tail: [{ ...plain, slug: 'z', isShard: true }], isWhole: false },
+      { viewId: 1, head: [{ ...plain, slug: 'b' }], tail: [], isWhole: true },
+    ]);
+  });
+
+  it('reads the newest cards first whatever direction the site shows', () => {
+    const { view, crawls } = rig();
+    view.watch(listOperation(gridVariables({ orderDirection: 'ASC' })));
+    view.start('price');
+    expect((crawls[0]?.operation.variables as Variables).orderDirection).toBe('DESC');
   });
 
   it('gives a null for a card that has no slug', async () => {
     const harness = rig();
     harness.view.watch(listOperation(gridVariables()));
     harness.view.start('price');
-    harness.crawls[0]?.finish({ ...listOf(['a']), rows: [rowOf('a'), { node: { modifier: 0, card: { id: 'x' } } }] });
+    harness.crawls[0]?.finish({ ...listOf([]), head: [rowOf('a'), { node: { modifier: 0, card: { id: 'x' } } }] });
     await settle();
-    expect(harness.rows[0]?.slugs).toEqual(['a', null]);
+    expect(slugsIn(harness.rows[0])).toEqual(['a', null]);
   });
 
   it('says it is unavailable when the crawl cannot start, and failed when it fails', async () => {
@@ -191,14 +225,13 @@ describe('starting', () => {
   });
 
   it('serves a collection without cards as an empty list, not as a failure', async () => {
-    const { view, crawls, rows, states } = rig();
+    const { view, crawls, rows } = rig();
     view.watch(listOperation(gridVariables()));
     view.start('price');
     crawls[0]?.finish(listOf([]));
     await settle();
-    expect(rows).toEqual([{ viewId: 1, slugs: [], names: [] }]);
-    view.receiveOrder({ viewId: 1, revision: 1, descending: [], ascending: [] });
-    expect(states.at(-1)).toEqual({ name: 'ready', loaded: 0, total: 0 });
+    expect(rows).toEqual([{ viewId: 1, head: [], tail: [], isWhole: true }]);
+    view.receiveOrder({ viewId: 1, revision: 1, isContinued: false, descending: [], ascending: [] });
     expect(view.answer(listOperation(gridVariables()))?.userCards).toMatchObject({ edges: [], pageInfo: { hasNextPage: false, endCursor: null } });
   });
 
@@ -207,9 +240,9 @@ describe('starting', () => {
     view.watch(listOperation(gridVariables()));
     view.start('site');
     const titled: Row = { node: { modifier: 0, card: { id: 'x', slug: 'x-x', titles: [{ content: 'Victor' }, { content: 'Виктор' }, null, {}] } } };
-    crawls[0]?.finish({ ...listOf([]), rows: [titled, rowOf('plain')] });
+    crawls[0]?.finish({ ...listOf([]), head: [titled, rowOf('plain')] });
     await settle();
-    expect(rows[0]?.names).toEqual(['Victor Виктор', null]);
+    expect(rows[0]?.head.map(({ names }) => names)).toEqual(['Victor Виктор', null]);
   });
 
   it('forgets a crawl that was left for another one', async () => {
@@ -223,7 +256,7 @@ describe('starting', () => {
     expect(rows).toHaveLength(0);
     crawls[1]?.finish(listOf(['new']));
     await settle();
-    expect(rows).toEqual([{ viewId: 2, slugs: ['new'], names: [null] }]);
+    expect(rows.map((sent) => [sent.viewId, slugsIn(sent)])).toEqual([[2, ['new']]]);
     expect(states.filter((state) => state.name === 'failed')).toHaveLength(0);
   });
 });
@@ -236,9 +269,8 @@ describe('serving the list', () => {
     expect(view.forwarded(asked)).toBe(asked);
   });
 
-  it('serves from the moment the order has come: says so, and asks the grid again, which it then answers itself', async () => {
-    const { view, states, redrives } = await served();
-    expect(states.at(-1)).toEqual({ name: 'ready', loaded: 5, total: 5 });
+  it('serves from the moment the order has come: asks the grid again, which it then answers itself', async () => {
+    const { view, redrives } = await served();
     expect(redrives).toHaveLength(1);
     expect(redrives[0]?.key).toBe(7);
     expect(slugsOf(view.answer(redrives[0]!))).toEqual(['c', 'a']);
@@ -333,16 +365,15 @@ describe('a list it does not serve', () => {
 
 describe('the order', () => {
   it('is dropped when it is for another view, comes too early, names a row twice or a row the list does not have, or is not newer', async () => {
-    const { view, rows, redrives, states } = await crawled();
+    const { view, rows, redrives } = await crawled();
     const viewId = rows[0]?.viewId ?? -1;
-    const valid = { viewId, revision: 1, descending: DESCENDING, ascending: ASCENDING };
+    const valid = { viewId, revision: 1, isContinued: false, descending: DESCENDING, ascending: ASCENDING };
     view.receiveOrder({ ...valid, viewId: viewId + 1 });
     view.receiveOrder({ ...valid, descending: [0, 0, 1, 2, 3] });
     view.receiveOrder({ ...valid, descending: [0, 1, 2, 3, -1] });
     view.receiveOrder({ ...valid, ascending: [0, 1, 2, 3, 7] });
     view.receiveOrder({ ...valid, revision: 0 });
     expect(redrives).toHaveLength(0);
-    expect(states.filter((state) => state.name === 'ready')).toHaveLength(0);
     view.receiveOrder(valid);
     expect(redrives).toHaveLength(1);
     view.receiveOrder(valid);
@@ -350,9 +381,8 @@ describe('the order', () => {
   });
 
   it('may leave rows out, and then only the rows it names are served, in its order, with no page after the last of them', async () => {
-    const { view, rows, states } = await crawled();
-    view.receiveOrder({ viewId: rows[0]?.viewId ?? -1, revision: 1, descending: [4, 2, 0], ascending: [0, 2, 4] });
-    expect(states.at(-1)).toEqual({ name: 'ready', loaded: 5, total: 5 });
+    const { view, rows } = await crawled();
+    view.receiveOrder({ viewId: rows[0]?.viewId ?? -1, revision: 1, isContinued: false, descending: [4, 2, 0], ascending: [0, 2, 4] });
     const first = view.answer(listOperation(gridVariables()));
     expect(slugsOf(first)).toEqual(['e', 'c']);
     expect(first?.userCards.pageInfo).toMatchObject({ hasNextPage: true, endCursor: createPrivateCursor(1, 2) });
@@ -364,24 +394,24 @@ describe('the order', () => {
 
   it('may leave every row out, and then the list is served empty', async () => {
     const { view, rows, redrives } = await crawled();
-    view.receiveOrder({ viewId: rows[0]?.viewId ?? -1, revision: 1, descending: [], ascending: [] });
+    view.receiveOrder({ viewId: rows[0]?.viewId ?? -1, revision: 1, isContinued: false, descending: [], ascending: [] });
     expect(redrives).toHaveLength(1);
     const answer = view.answer(listOperation(gridVariables()));
     expect(answer?.userCards.edges).toEqual([]);
     expect(answer?.userCards.pageInfo).toMatchObject({ hasNextPage: false, endCursor: null });
   });
 
-  it('is dropped while the list is still being crawled', () => {
+  it('is dropped before the first rows are there', () => {
     const { view, redrives } = rig();
     view.watch(listOperation(gridVariables()));
     view.start('price');
-    view.receiveOrder({ viewId: 1, revision: 1, descending: [], ascending: [] });
+    view.receiveOrder({ viewId: 1, revision: 1, isContinued: false, descending: [], ascending: [] });
     expect(redrives).toHaveLength(0);
   });
 
   it('is replaced by a newer one for the same list under a new version, and the grid is asked again', async () => {
     const { view, redrives, rows } = await served();
-    view.receiveOrder({ viewId: rows[0]?.viewId ?? -1, revision: 2, descending: ASCENDING, ascending: DESCENDING });
+    view.receiveOrder({ viewId: rows[0]?.viewId ?? -1, revision: 2, isContinued: false, descending: ASCENDING, ascending: DESCENDING });
     expect(redrives).toHaveLength(2);
     expect(slugsOf(view.answer(listOperation(gridVariables())))).toEqual(['d', 'b']);
     expect(slugsOf(view.answer(listOperation(gridVariables({ after: createPrivateCursor(1, 2) }))))).toEqual(['d', 'b']);
@@ -393,7 +423,7 @@ describe('the order', () => {
     view.watch(listOperation(gridVariables({ modifier: { include: [1] } })));
     crawls[1]?.finish(listOf(['x']));
     await settle();
-    view.receiveOrder({ viewId: rows[0]?.viewId ?? -1, revision: 1, descending: DESCENDING, ascending: ASCENDING });
+    view.receiveOrder({ viewId: rows[0]?.viewId ?? -1, revision: 1, isContinued: false, descending: DESCENDING, ascending: ASCENDING });
     expect(redrives).toHaveLength(0);
   });
 });
@@ -430,7 +460,7 @@ describe('stopping', () => {
     view.start('price');
     crawls[1]?.finish(listOf(SLUGS));
     await settle();
-    view.receiveOrder({ viewId: rows.at(-1)?.viewId ?? -1, revision: 1, descending: DESCENDING, ascending: ASCENDING });
+    view.receiveOrder({ viewId: rows.at(-1)?.viewId ?? -1, revision: 1, isContinued: false, descending: DESCENDING, ascending: ASCENDING });
     expect(slugsOf(view.answer(listOperation(gridVariables({ after: createPrivateCursor(1, 2) }))))).toEqual(['c', 'a']);
     expect(slugsOf(view.answer(listOperation(gridVariables({ after: createPrivateCursor(2, 2) }))))).toEqual(['c', 'a', 'e', 'b']);
   });
@@ -487,17 +517,18 @@ describe('the grid asking for another list', () => {
 });
 
 describe('what the site does to the inventory meanwhile', () => {
-  it('stops serving after a forge, gives the grid its own list, crawls again, and serves the new list under a new version', async () => {
+  it('reads the list again after a forge it cannot place, keeps the rows it shows until the new ones have an order, and serves those under a new version', async () => {
     const { view, redrives, crawls, rows, states } = await served();
     view.handleMutation(forged());
-    expect(redrives).toHaveLength(2);
+    expect(redrives).toHaveLength(1);
     expect(crawls).toHaveLength(2);
     expect(states.at(-1)).toEqual({ name: 'loading', loaded: 0, total: null });
-    expect(view.answer(listOperation(gridVariables()))).toBeNull();
+    expect(slugsOf(view.answer(listOperation(gridVariables())))).toEqual(['c', 'a']);
     crawls[1]?.finish(listOf(['n', 'm', 'k']));
     await settle();
-    view.receiveOrder({ viewId: rows.at(-1)?.viewId ?? -1, revision: 1, descending: [0, 1, 2], ascending: [2, 1, 0] });
-    expect(redrives).toHaveLength(3);
+    expect(slugsOf(view.answer(listOperation(gridVariables())))).toEqual(['c', 'a']);
+    view.receiveOrder({ viewId: rows.at(-1)?.viewId ?? -1, revision: 1, isContinued: false, descending: [0, 1, 2], ascending: [2, 1, 0] });
+    expect(redrives).toHaveLength(2);
     expect(slugsOf(view.answer(listOperation(gridVariables())))).toEqual(['n', 'm']);
     expect(view.answer(listOperation(gridVariables()))?.userCards.pageInfo.endCursor).toBe(createPrivateCursor(2, 2));
   });
@@ -517,7 +548,7 @@ describe('what the site does to the inventory meanwhile', () => {
     }
   });
 
-  it('patches rows in place after a forge with diff arrays, skips re-crawl, and emits updated rows without a loading flash', async () => {
+  it('places the cards of a forge itself, reads nothing again, and hands the new rows over without a loading flash', async () => {
     const { view, crawls, rows, states, redrives } = await served();
     const statesBefore = states.length;
     view.handleMutation(
@@ -537,14 +568,14 @@ describe('what the site does to the inventory meanwhile', () => {
     expect(crawls).toHaveLength(1);
     expect(states).toHaveLength(statesBefore);
     expect(rows).toHaveLength(2);
-    expect(rows[1]?.slugs).toEqual(['n', 'b', 'c', 'd', 'e']);
-    expect(view.answer(listOperation(gridVariables()))).toBeNull();
-    view.receiveOrder({ viewId: rows[1]!.viewId, revision: 1, descending: [0, 1, 2, 3, 4], ascending: [4, 3, 2, 1, 0] });
+    expect(slugsIn(rows[1])).toEqual(['n', 'b', 'c', 'd', 'e']);
+    expect(slugsOf(view.answer(listOperation(gridVariables())))).toEqual(['c', 'a']);
+    view.receiveOrder({ viewId: rows[1]!.viewId, revision: 1, isContinued: false, descending: [0, 1, 2, 3, 4], ascending: [4, 3, 2, 1, 0] });
     expect(slugsOf(view.answer(listOperation(gridVariables())))).toEqual(['n', 'b']);
     expect(redrives).toHaveLength(2);
   });
 
-  it('redrives without re-sorting when a forge only changes quantities in place, and ignores another user forge', async () => {
+  it('hands the rows over again when a forge only changes quantities, and ignores a forge of another user', async () => {
     const { view, crawls, rows, redrives } = await served();
     view.handleMutation(mutationOf('forgeCards', { input: {} }, { forgeCards: { userId: 'USER:2', removeUserCards: [{ cardId: 'id-a', modifier: 0 }] } }));
     expect(crawls).toHaveLength(1);
@@ -554,7 +585,8 @@ describe('what the site does to the inventory meanwhile', () => {
       mutationOf('forgeCards', { input: {} }, { forgeCards: { userId: 'USER:1', updateUserCards: [{ cardId: 'id-c', modifier: 0, quantity: 5 }] } })
     );
     expect(crawls).toHaveLength(1);
-    expect(rows).toHaveLength(1);
+    expect(slugsIn(rows[1])).toEqual(SLUGS);
+    view.receiveOrder({ viewId: rows[1]?.viewId ?? -1, revision: 1, isContinued: false, descending: DESCENDING, ascending: ASCENDING });
     expect(redrives).toHaveLength(2);
     expect(view.answer(listOperation(gridVariables()))?.userCards.edges[0]?.node.quantity).toBe(5);
   });
@@ -580,7 +612,13 @@ describe('what the site does to the inventory meanwhile', () => {
     rankSiteSort.view.start('site');
     rankSiteSort.crawls[0]?.finish(listOf(SLUGS));
     await settle();
-    rankSiteSort.view.receiveOrder({ viewId: rankSiteSort.rows[0]!.viewId, revision: 1, descending: [0, 1, 2, 3, 4], ascending: [0, 1, 2, 3, 4] });
+    rankSiteSort.view.receiveOrder({
+      viewId: rankSiteSort.rows[0]!.viewId,
+      revision: 1,
+      isContinued: false,
+      descending: [0, 1, 2, 3, 4],
+      ascending: [0, 1, 2, 3, 4],
+    });
     rankSiteSort.view.handleMutation(
       mutationOf(
         'forgeCards',
@@ -615,22 +653,26 @@ describe('what the site does to the inventory meanwhile', () => {
   });
 
   it('writes a lock into the rows it serves, and only for that card and modifier of that user', async () => {
-    const { view } = await served();
-    view.handleMutation(
+    const harness = await served();
+    const { view } = harness;
+    change(
+      harness,
       locked([
         { cardId: 'id-c', modifier: 0 },
         { cardId: 'id-b', modifier: 1 },
       ])
     );
-    view.handleMutation(locked([{ cardId: 'id-a', modifier: 0 }], true, 'USER:2'));
+    change(harness, locked([{ cardId: 'id-a', modifier: 0 }], true, 'USER:2'));
     expect(lockedOf(view.answer(listOperation(gridVariables({ after: createPrivateCursor(1, 2) }))))).toEqual([true, false, false, false]);
-    view.handleMutation(locked([{ cardId: 'id-c', modifier: 0 }], false));
+    change(harness, locked([{ cardId: 'id-c', modifier: 0 }], false));
     expect(lockedOf(view.answer(listOperation(gridVariables())))[0]).toBe(false);
   });
 
   it('keeps the list for a lock and asks the grid again once, so its answer shows the lock', async () => {
-    const { view, crawls, redrives } = await served();
-    view.handleMutation(
+    const harness = await served();
+    const { view, crawls, redrives } = harness;
+    change(
+      harness,
       locked([
         { cardId: 'id-c', modifier: 0 },
         { cardId: 'id-a', modifier: 0 },
@@ -643,9 +685,10 @@ describe('what the site does to the inventory meanwhile', () => {
   });
 
   it('answers a locked row as a new object, so a card that compares its row by reference draws the lock', async () => {
-    const { view } = await served();
+    const harness = await served();
+    const { view } = harness;
     const before = view.answer(listOperation(gridVariables()))?.userCards.edges ?? [];
-    view.handleMutation(locked([{ cardId: 'id-c', modifier: 0 }]));
+    change(harness, locked([{ cardId: 'id-c', modifier: 0 }]));
     const after = view.answer(listOperation(gridVariables()))?.userCards.edges ?? [];
     expect(after[0]).not.toBe(before[0]);
     expect(after[0]?.node).not.toBe(before[0]?.node);
@@ -654,9 +697,10 @@ describe('what the site does to the inventory meanwhile', () => {
   });
 
   it('does not ask the grid again for a lock of a card it does not hold, of another user, or while it is not serving', async () => {
-    const { view, redrives } = await served();
-    view.handleMutation(locked([{ cardId: 'id-z', modifier: 0 }]));
-    view.handleMutation(locked([{ cardId: 'id-c', modifier: 0 }], true, 'USER:2'));
+    const harness = await served();
+    const { redrives } = harness;
+    change(harness, locked([{ cardId: 'id-z', modifier: 0 }]));
+    change(harness, locked([{ cardId: 'id-c', modifier: 0 }], true, 'USER:2'));
     expect(redrives).toHaveLength(1);
     const crawling = await crawled();
     crawling.view.handleMutation(locked([{ cardId: 'id-c', modifier: 0 }]));
@@ -735,7 +779,7 @@ const servedIn = async (scope: ListScope, variables: Variables) => {
   harness.view.start('price');
   harness.crawls[0]?.finish(listOf(SLUGS));
   await settle();
-  harness.view.receiveOrder({ viewId: harness.rows[0]?.viewId ?? -1, revision: 1, descending: DESCENDING, ascending: ASCENDING });
+  harness.view.receiveOrder({ viewId: harness.rows[0]?.viewId ?? -1, revision: 1, isContinued: false, descending: DESCENDING, ascending: ASCENDING });
   return harness;
 };
 
@@ -789,29 +833,18 @@ describe('a view of the pickers', () => {
 });
 
 describe('restarting', () => {
-  it('crawls the list it serves again, gives the site its real list meanwhile, and serves the new crawl under a new version', async () => {
+  it('reads the list it serves again, keeps the rows it has meanwhile, and serves the new ones under a new version', async () => {
     const { view, redrives, crawls, rows } = await servedIn('picker', windowVariables());
     view.restart();
     expect(crawls).toHaveLength(2);
-    expect(redrives).toHaveLength(2);
-    expect(view.answer(listOperation(windowVariables()))).toBeNull();
+    expect(redrives).toHaveLength(1);
+    expect(slugsOf(view.answer(listOperation(windowVariables())))).toEqual(['c', 'a']);
     crawls[1]?.finish(listOf(['n', 'm', 'k']));
     await settle();
-    view.receiveOrder({ viewId: rows.at(-1)?.viewId ?? -1, revision: 1, descending: [0, 1, 2], ascending: [2, 1, 0] });
-    expect(redrives).toHaveLength(3);
+    view.receiveOrder({ viewId: rows.at(-1)?.viewId ?? -1, revision: 1, isContinued: false, descending: [0, 1, 2], ascending: [2, 1, 0] });
+    expect(redrives).toHaveLength(2);
     expect(slugsOf(view.answer(listOperation(windowVariables())))).toEqual(['n', 'm']);
     expect(view.answer(listOperation(windowVariables()))?.userCards.pageInfo.endCursor).toBe(createPrivateCursor(2, 2));
-  });
-
-  it('crawls in the direction of its first crawl, so equal prices keep their order, and gives back the list in the direction the site shows', async () => {
-    const { view, redrives, crawls } = await servedIn('picker', windowVariables());
-    view.watch(listOperation(windowVariables({ orderDirection: 'ASC', after: createPrivateCursor(1, 2) }), 9));
-    view.restart();
-    expect((crawls[1]?.operation.variables as Variables).orderDirection).toBe('DESC');
-    expect(crawls[1]?.operation.key).toBe(9);
-    expect(view.forwarded(redrives.at(-1)!).variables).toEqual(windowVariables({ orderDirection: 'ASC', after: null }));
-    view.handleMutation(forged());
-    expect((crawls[2]?.operation.variables as Variables).orderDirection).toBe('DESC');
   });
 
   it('does nothing while it is off', () => {
@@ -823,72 +856,112 @@ describe('restarting', () => {
   });
 });
 
-describe('in the order of the site', () => {
-  const IDENTITY = [0, 1, 2, 3, 4];
-
-  const servedInSiteOrder = async (variables: Variables = gridVariables()) => {
+describe('a list that is still being read', () => {
+  const reading = () => {
     const harness = rig();
-    harness.view.watch(listOperation(variables));
+    harness.view.watch(listOperation(gridVariables()));
     harness.view.start('site');
-    harness.crawls[0]?.finish(listOf(SLUGS));
-    await settle();
-    harness.view.receiveOrder({ viewId: harness.rows[0]?.viewId ?? -1, revision: 1, descending: IDENTITY, ascending: IDENTITY });
+    harness.crawls[0]?.take(partOf(['a', 'b', 'c'], ['z', 'y']));
     return harness;
   };
 
-  it('serves the crawl as it came for the direction it was crawled in', async () => {
-    const { view, crawls } = await servedInSiteOrder();
-    expect((crawls[0]?.operation.variables as Variables).orderDirection).toBe('DESC');
-    expect(slugsOf(view.answer(listOperation(gridVariables())))).toEqual(['a', 'b']);
+  it('is served as soon as its first rows have an order, the rows from the far end counted from the end', () => {
+    const { view, redrives } = reading();
+    view.receiveOrder({ viewId: 1, revision: 1, isContinued: false, descending: [1, -2, -1], ascending: [-1, -2, 1] });
+    expect(redrives).toHaveLength(1);
+    const first = view.answer(listOperation(gridVariables()));
+    expect(slugsOf(first)).toEqual(['b', 'y']);
+    expect(first?.userCards.__typename).toBe('ConnectionOfCards');
+    expect(slugsOf(view.answer(listOperation(gridVariables({ orderDirection: 'ASC' }))))).toEqual(['z', 'y']);
   });
 
-  it('takes the other direction for another list of the server: crawls it, and serves nothing of the first crawl for it', async () => {
-    const { view, crawls } = await servedInSiteOrder();
-    const flipped = listOperation(gridVariables({ orderDirection: 'ASC' }), 9);
-    expect(view.answer(flipped)).toBeNull();
-    view.watch(flipped);
-    expect(crawls).toHaveLength(2);
-    expect(crawls[0]?.signal.aborted).toBe(true);
-    expect((crawls[1]?.operation.variables as Variables).orderDirection).toBe('ASC');
+  it('keeps the numbers of the rows while more of them arrive', () => {
+    const { view, crawls } = reading();
+    crawls[0]?.take(partOf(['d'], ['x'], true));
+    view.receiveOrder({ viewId: 1, revision: 1, isContinued: false, descending: [3, -3], ascending: [-3, 3] });
+    expect(slugsOf(view.answer(listOperation(gridVariables())))).toEqual(['d', 'x']);
+    expect(slugsOf(view.answer(listOperation(gridVariables({ orderDirection: 'ASC' }))))).toEqual(['x', 'd']);
   });
 
-  it('keeps the crawl when the price order takes over, and then follows a flip of the direction without crawling', async () => {
-    const { view, crawls, rows } = await servedInSiteOrder();
-    view.start('price');
-    expect(crawls).toHaveLength(1);
-    view.receiveOrder({ viewId: rows[0]?.viewId ?? -1, revision: 2, descending: DESCENDING, ascending: ASCENDING });
-    view.watch(listOperation(gridVariables({ orderDirection: 'ASC' }), 9));
-    expect(crawls).toHaveLength(1);
-    expect(slugsOf(view.answer(listOperation(gridVariables({ orderDirection: 'ASC' }))))).toEqual(['d', 'b']);
+  it('stays as long as the site has paged it when the same question gets more rows, and starts over for another question', () => {
+    const { view, crawls } = reading();
+    view.receiveOrder({ viewId: 1, revision: 1, isContinued: false, descending: [0, 1, 2], ascending: [2, 1, 0] });
+    const next = listOperation(gridVariables({ after: view.answer(listOperation(gridVariables()))?.userCards.pageInfo.endCursor }));
+    expect(slugsOf(view.answer(next))).toEqual(['a', 'b', 'c']);
+    crawls[0]?.take(partOf(['d', 'e'], [], true));
+    view.receiveOrder({ viewId: 1, revision: 2, isContinued: true, descending: [0, 1, 2, 3, 4], ascending: [4, 3, 2, 1, 0] });
+    expect(slugsOf(view.answer(next))).toEqual(['a', 'b', 'c', 'd']);
+    view.receiveOrder({ viewId: 1, revision: 3, isContinued: false, descending: [0, 1, 2, 3], ascending: [3, 2, 1, 0] });
+    expect(slugsOf(view.answer(next))).toEqual(['a', 'b']);
   });
 
-  it('keeps a price crawl of the direction the site shows when the order of the site takes over', async () => {
-    const { view, crawls, rows } = await served();
-    view.start('site');
-    expect(crawls).toHaveLength(1);
-    view.receiveOrder({ viewId: rows[0]?.viewId ?? -1, revision: 2, descending: IDENTITY, ascending: IDENTITY });
-    expect(slugsOf(view.answer(listOperation(gridVariables())))).toEqual(['a', 'b']);
-    expect(view.answer(listOperation(gridVariables({ orderDirection: 'ASC' })))).toBeNull();
-  });
-
-  it('crawls again when the site shows the other direction than the price crawl had, giving the site its real list meanwhile', async () => {
+  it('waits for the whole list when it is read again, so a long list does not shrink to its first rows', async () => {
     const { view, crawls, redrives } = await served();
+    view.restart();
+    crawls[1]?.take(partOf(['n']));
+    view.receiveOrder({ viewId: 2, revision: 1, isContinued: true, descending: [0], ascending: [0] });
+    expect(redrives).toHaveLength(1);
+    expect(slugsOf(view.answer(listOperation(gridVariables())))).toEqual(['c', 'a']);
+    crawls[1]?.take(partOf(['m'], [], true));
+    view.receiveOrder({ viewId: 2, revision: 2, isContinued: true, descending: [0, 1], ascending: [1, 0] });
+    expect(slugsOf(view.answer(listOperation(gridVariables())))).toEqual(['n', 'm']);
+  });
+
+  it('drops an order for a row that has not come yet, from either end', () => {
+    const { view, redrives } = reading();
+    view.receiveOrder({ viewId: 1, revision: 1, isContinued: false, descending: [3], ascending: [0] });
+    view.receiveOrder({ viewId: 1, revision: 1, isContinued: false, descending: [0], ascending: [-3] });
+    expect(redrives).toHaveLength(0);
+  });
+
+  it('gives the grid its own list back when the reading fails after some rows were shown', async () => {
+    const { view, crawls, states, redrives } = reading();
+    view.receiveOrder({ viewId: 1, revision: 1, isContinued: false, descending: [0], ascending: [0] });
+    crawls[0]?.fail();
+    await settle();
+    expect(states.at(-1)?.name).toBe('failed');
+    view.stop();
+    expect(redrives).toHaveLength(2);
+    expect(view.answer(redrives[1]!)).toBeNull();
+  });
+
+  it('keeps the rows from both ends in the order of the site when a lock comes after the last of them', () => {
+    const harness = reading();
+    harness.crawls[0]?.take(partOf(['d'], ['x'], true));
+    harness.view.handleMutation(locked([{ cardId: 'id-y', modifier: 0 }]));
+    expect(harness.crawls).toHaveLength(1);
+    expect(slugsIn(harness.rows.at(-1))).toEqual(['a', 'b', 'c', 'd', 'x', 'y', 'z']);
+    expect(harness.rows.at(-1)?.head.map(({ isLocked }) => isLocked)).toEqual([false, false, false, false, false, true, false]);
+  });
+});
+
+describe('the direction of the site', () => {
+  it('is followed without reading anything again', async () => {
+    const { view, crawls } = await served();
     const flipped = listOperation(gridVariables({ orderDirection: 'ASC' }), 9);
     view.watch(flipped);
     expect(crawls).toHaveLength(1);
-    view.start('site');
-    expect(crawls).toHaveLength(2);
-    expect(crawls[1]?.operation.key).toBe(9);
-    expect((crawls[1]?.operation.variables as Variables).orderDirection).toBe('ASC');
-    expect(redrives.at(-1)?.key).toBe(9);
-    expect(view.answer(flipped)).toBeNull();
+    expect(slugsOf(view.answer(flipped))).toEqual(['d', 'b']);
   });
+});
 
-  it('changes nothing when it is started again in the order it already has', async () => {
-    const { view, crawls, redrives } = await servedInSiteOrder();
+describe('the order asked for', () => {
+  it('changes without reading anything again', async () => {
+    const { view, crawls, redrives } = await served();
+    view.start('site');
     view.start('site');
     expect(crawls).toHaveLength(1);
     expect(redrives).toHaveLength(1);
-    expect(slugsOf(view.answer(listOperation(gridVariables())))).toEqual(['a', 'b']);
+  });
+
+  it('decides whether a forged card has to have a known place: any place will do among prices', async () => {
+    const addition = { modifier: 0, card: { id: 'id-z', slug: 'z', rank: 'B', animated: false, explicit: false } };
+    const forge = mutationOf('forgeCards', { input: {} }, { forgeCards: { userId: 'USER:1', addUserCards: [addition] } });
+    const { view, crawls } = await served(gridVariables({ orderField: 'RANK' }));
+    view.handleMutation(forge);
+    expect(crawls).toHaveLength(1);
+    view.start('site');
+    view.handleMutation(forge);
+    expect(crawls).toHaveLength(2);
   });
 });

@@ -59,7 +59,7 @@ describe('cross-world events', () => {
       'data-senkutools-guard',
       'ready',
       'data-senkutools-price-view',
-      2,
+      3,
     ]);
   });
 
@@ -76,11 +76,11 @@ describe('cross-world events', () => {
   });
 
   it('send the crawled rows and the price order as the same text', () => {
-    expect(listRowsSignal.encode({ scope: 'grid', viewId: 3, slugs: ['a-b', null], names: ['Имя', null] })).toBe(
-      '{"scope":"grid","viewId":3,"slugs":["a-b",null],"names":["Имя",null]}'
-    );
-    expect(listOrderSignal.encode({ scope: 'picker', viewId: 3, revision: 2, descending: [1, 0], ascending: [0, 1] })).toBe(
-      '{"scope":"picker","viewId":3,"revision":2,"descending":[1,0],"ascending":[0,1]}'
+    expect(
+      listRowsSignal.encode({ scope: 'grid', viewId: 3, head: [{ slug: 'a-b', names: 'Имя', isShard: false, isLocked: true }], tail: [], isWhole: false })
+    ).toBe('{"scope":"grid","viewId":3,"head":[{"slug":"a-b","names":"Имя","isShard":false,"isLocked":true}],"tail":[],"isWhole":false}');
+    expect(listOrderSignal.encode({ scope: 'picker', viewId: 3, revision: 2, isContinued: true, descending: [0, -1], ascending: [-1, 0] })).toBe(
+      '{"scope":"picker","viewId":3,"revision":2,"isContinued":true,"descending":[0,-1],"ascending":[-1,0]}'
     );
   });
 
