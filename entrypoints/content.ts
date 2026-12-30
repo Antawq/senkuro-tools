@@ -22,6 +22,8 @@ import { loadDatabase } from '@/utils/shared/database';
 import { createFilterMemory, type PlaceMemory } from '@/utils/shared/filter-memory';
 import { createFrameWait } from '@/utils/shared/frame-wait';
 import { SENKURO_MATCHES } from '@/utils/shared/hosts';
+import { whenDocumentReady } from '@/utils/shared/document-ready';
+import { watchEarlyCards } from '@/utils/badges/early-cards';
 import { createPriceBadges } from '@/utils/badges/price-badges';
 import { isPosterButtonMissing, syncPosterButton, type PosterButtonHost } from '@/utils/poster/poster-button';
 import { closeStalePosterDialogs, openPosterDialog } from '@/utils/poster/poster-dialog';
@@ -67,10 +69,16 @@ const applySummaryFontSize = (size: number) => document.documentElement.style.se
 
 export default defineContentScript({
   matches: SENKURO_MATCHES,
-  runAt: 'document_idle',
+  runAt: 'document_start',
   async main(ctx) {
     const touch = navigator.maxTouchPoints > 0 || 'ontouchstart' in window;
-    let settings = await loadSettings();
+    const badges = createPriceBadges({ touch });
+    const [savedSettings, database] = await Promise.all([loadSettings(), loadDatabase()]);
+    let settings = savedSettings;
+    const stopEarlyCards = watchEarlyCards(document, (cards) => badges.update(database, settings, cards));
+    await whenDocumentReady(document);
+    stopEarlyCards();
+    if (ctx.isInvalid) return;
     applySummaryFontSize(settings.summaryFontSize);
     const tradeStore = createTradeStore();
     const tokenBar = createTokenBar(ctx);
@@ -130,7 +138,6 @@ export default defineContentScript({
       loadDatabase,
       nextFrame
     );
-    const badges = createPriceBadges({ touch });
     const filterMemory = createFilterMemory();
     const memoryCapture = createMemoryCapture(document, filterMemory, { nextFrame });
     const rememberOnToolbar = (toolbar: Element | null, patch: Partial<PlaceMemory>) => {
