@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MEMORY_VERSION, NO_MEMORY, createFilterMemory, type FilterMemory, type MemoryPlace, type PlaceMemory } from '../utils/shared/filter-memory';
 import type { FrameWait } from '../utils/shared/frame-wait';
-import { createMemoryRestore, type MemoryRestore, type MemoryRestoreHost } from '../utils/sort/memory-restore';
+import { createMemoryRestore, type MemoryRestore, type MemoryRestoreHost } from '../utils/lists/memory-restore';
 import { mountSiteToolbar, type FixtureKind, type SiteToolbar } from './helpers/site-toolbar';
 
 const wait: FrameWait = (look) => Promise.resolve(look() ?? null);

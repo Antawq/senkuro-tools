@@ -15,9 +15,9 @@ import type { RefreshOutcome } from '../shared/refresh-signal';
 import { isSettled } from '../shared/urql-result';
 import { isForgeSuccess, patchRowsAfterForge, patchRowsAfterLock, readForgeChange, readLockChange, rowKeyOf } from './inventory-patch';
 import { CURSOR_KEY, cursorOf, familyIdOf, listScopeOf, listVariablesOf, withoutCursor, type Variables } from './list-families';
-import type { CrawledList, Row } from './price-crawl';
-import { hasPrivateCursor } from './price-private';
-import type { PageAnswer } from './price-view';
+import type { CrawledList, Row } from './list-crawl';
+import { hasPrivateCursor } from './view-cursor';
+import type { PageAnswer } from './list-view';
 import { decodeUserCardsPage, fetchUserCardsPage, type DecodedPage, type PageFetchOutcome, type PageFetchTransport } from './user-cards-fetch';
 
 export const INITIAL_CACHED_ROW_COUNT = 60;

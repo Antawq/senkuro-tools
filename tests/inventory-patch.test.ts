@@ -13,7 +13,7 @@ import {
   type ForgedInventory,
 } from '../utils/inventory/inventory-patch';
 import type { Variables } from '../utils/inventory/list-families';
-import type { Row, RowNode } from '../utils/inventory/price-crawl';
+import type { Row, RowNode } from '../utils/inventory/list-crawl';
 
 const operations = new Client({ url: 'https://api.senkuro.me/graphql', exchanges: [] });
 

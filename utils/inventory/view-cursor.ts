@@ -1,6 +1,6 @@
 import { stringifyVariables } from '@urql/core';
 
-import type { ViewSort } from '../shared/price-signal';
+import type { ViewSort } from '../shared/list-signal';
 import { CURSOR_KEY, type Variables } from './list-families';
 
 const CURSOR_PREFIX = 'senkutools:price:';

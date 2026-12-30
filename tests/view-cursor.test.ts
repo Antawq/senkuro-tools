@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Variables } from '../utils/inventory/list-families';
-import { createPrivateCursor, hasPrivateCursor, readCursor, realVariablesOf, variableNamesOf, viewKeyOf } from '../utils/inventory/price-private';
+import { createPrivateCursor, hasPrivateCursor, readCursor, realVariablesOf, variableNamesOf, viewKeyOf } from '../utils/inventory/view-cursor';
 
 const grid = (extra: Variables = {}): Variables => ({
   userId: 'USER:1',

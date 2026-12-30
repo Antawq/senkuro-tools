@@ -1,11 +1,11 @@
 import { getOperationName, makeOperation, type Operation, type OperationResult } from '@urql/core';
 
 import type { ListScope } from '../shared/list-scope';
-import type { PriceOrder, PriceRows, PriceState, ViewSort } from '../shared/price-signal';
+import type { ListOrder, ListRows, ListState, ViewSort } from '../shared/list-signal';
 import { isForgeSuccess, patchRowsAfterForge, patchRowsAfterLock, readForgeChange, readLockChange } from './inventory-patch';
 import { listScopeOf, type Variables } from './list-families';
-import { DEFAULT_CONNECTION_TYPE, DEFAULT_PAGE_INFO_TYPE, namesOf, slugOf, type CrawledList, type Row } from './price-crawl';
-import { createPrivateCursor, hasPrivateCursor, readCursor, realVariablesOf, variableNamesOf, viewKeyOf } from './price-private';
+import { DEFAULT_CONNECTION_TYPE, DEFAULT_PAGE_INFO_TYPE, namesOf, slugOf, type CrawledList, type Row } from './list-crawl';
+import { createPrivateCursor, hasPrivateCursor, readCursor, realVariablesOf, variableNamesOf, viewKeyOf } from './view-cursor';
 
 const LOCK_MUTATION = 'bulkUpdateUserCardLock';
 const FORGE_MUTATION = 'forgeCards';
@@ -21,8 +21,8 @@ export interface ViewHost {
   isReady: () => boolean;
   crawl: (operation: Operation, report: (loaded: number, total: number | null) => void, signal: AbortSignal) => Promise<ViewList | null>;
   redrive: (operation: Operation) => void;
-  publishState: (state: PriceState) => void;
-  publishRows: (rows: PriceRows) => void;
+  publishState: (state: ListState) => void;
+  publishRows: (rows: ListRows) => void;
   debug: (...details: unknown[]) => void;
 }
 
@@ -34,14 +34,14 @@ export interface PageAnswer {
   };
 }
 
-export interface PriceView {
+export interface ListView {
   watch: (operation: Operation) => void;
   answer: (operation: Operation) => PageAnswer | null;
   forwarded: (operation: Operation) => Operation;
   start: (sort: ViewSort) => void;
   stop: () => void;
   restart: () => void;
-  receiveOrder: (order: PriceOrder) => void;
+  receiveOrder: (order: ListOrder) => void;
   handleMutation: (result: OperationResult) => void;
 }
 
@@ -81,8 +81,8 @@ interface View {
 
 type ServedView = View & { orders: Orders };
 
-const UNAVAILABLE: PriceState = { name: 'unavailable', loaded: 0, total: null };
-const FAILED: PriceState = { name: 'failed', loaded: 0, total: null };
+const UNAVAILABLE: ListState = { name: 'unavailable', loaded: 0, total: null };
+const FAILED: ListState = { name: 'failed', loaded: 0, total: null };
 
 const variablesOf = (operation: Operation): Variables => operation.variables ?? {};
 
@@ -117,14 +117,14 @@ interface ViewState {
   view: View | null;
 }
 
-const describeRows = ({ id, rows }: View): PriceRows => ({ viewId: id, slugs: rows.map(slugOf), names: rows.map(namesOf) });
+const describeRows = ({ id, rows }: View): ListRows => ({ viewId: id, slugs: rows.map(slugOf), names: rows.map(namesOf) });
 
 const isServing = (state: ViewState): boolean => state.isOn && state.view?.phase === 'ready';
 
-function fail(state: ViewState, failed: View, priceState: PriceState): void {
+function fail(state: ViewState, failed: View, listState: ListState): void {
   if (state.view !== failed) return;
   state.view = null;
-  state.host.publishState(priceState);
+  state.host.publishState(listState);
 }
 
 function arrive(state: ViewState, arrived: View, list: ViewList | null): void {
@@ -135,7 +135,7 @@ function arrive(state: ViewState, arrived: View, list: ViewList | null): void {
   arrived.connectionType = list.connectionType;
   arrived.pageInfoType = list.pageInfoType;
   arrived.phase = 'sorting';
-  state.host.debug('price view rows', { viewId: arrived.id, rows: list.rows.length });
+  state.host.debug('list view rows', { viewId: arrived.id, rows: list.rows.length });
   state.host.publishRows(describeRows(arrived));
 }
 
@@ -165,7 +165,7 @@ function begin(state: ViewState, operation: Operation, crawled: Variables = vari
   const started = createView(state.counters.lastId, variablesOf(operation), crawled, state.sort);
   state.view = started;
   state.current = operation;
-  host.debug('price view begins', { viewId: started.id });
+  host.debug('list view begins', { viewId: started.id });
   host.publishState({ name: 'loading', loaded: 0, total: null });
   const report = (loaded: number, total: number | null): void => {
     if (state.view === started) host.publishState({ name: 'loading', loaded, total });
@@ -180,7 +180,7 @@ function invalidate(state: ViewState): void {
   if (!state.isOn || !state.view || !state.current) return;
   const operation = state.current;
   const wasServing = isServing(state);
-  state.host.debug('price view invalidated');
+  state.host.debug('list view invalidated');
   begin(state, operation, state.view.crawled);
   if (wasServing) state.host.redrive(operation);
 }
@@ -237,7 +237,7 @@ function changeSort(state: ViewState, sort: ViewSort): void {
   if (state.sort === sort) return;
   state.sort = sort;
   if (!view || !current) return;
-  state.host.debug('price view sort', { viewId: view.id, sort });
+  state.host.debug('list view sort', { viewId: view.id, sort });
   if (sort === 'price' || directionOf(view.crawled) === directionOf(variablesOf(current))) {
     view.key = viewKeyOf(variablesOf(current), sort);
     return;
@@ -252,7 +252,7 @@ function startView(state: ViewState, sort: ViewSort): void {
   state.isOn = true;
   state.sort = sort;
   const isReady = state.host.isReady();
-  state.host.debug('price view start', { isReady, hasList: state.latest !== null });
+  state.host.debug('list view start', { isReady, hasList: state.latest !== null });
   if (!isReady || !state.latest) return state.host.publishState(UNAVAILABLE);
   begin(state, state.latest);
 }
@@ -264,11 +264,11 @@ function stopView(state: ViewState): void {
   state.view?.controller.abort();
   state.view = null;
   state.current = null;
-  state.host.debug('price view stops');
+  state.host.debug('list view stops');
   if (wasServing && operation) state.host.redrive(operation);
 }
 
-const acceptsOrder = (view: View | null, order: PriceOrder): view is View =>
+const acceptsOrder = (view: View | null, order: ListOrder): view is View =>
   view !== null &&
   view.id === order.viewId &&
   view.phase !== 'crawling' &&
@@ -276,7 +276,7 @@ const acceptsOrder = (view: View | null, order: PriceOrder): view is View =>
   isSelection(order.descending, view.rows.length) &&
   isSelection(order.ascending, view.rows.length);
 
-function receiveOrder(state: ViewState, order: PriceOrder): void {
+function receiveOrder(state: ViewState, order: ListOrder): void {
   const view = state.view;
   if (!acceptsOrder(view, order)) return;
   view.orders = { descending: order.descending, ascending: order.ascending };
@@ -284,7 +284,7 @@ function receiveOrder(state: ViewState, order: PriceOrder): void {
   state.counters.lastVersion += 1;
   view.version = state.counters.lastVersion;
   view.phase = 'ready';
-  state.host.debug('price view ready', { viewId: view.id, version: view.version });
+  state.host.debug('list view ready', { viewId: view.id, version: view.version });
   state.host.publishState({ name: 'ready', loaded: view.rows.length, total: view.rows.length });
   if (state.current) state.host.redrive(state.current);
 }
@@ -317,7 +317,7 @@ function handleForgeMutation(state: ViewState, view: View, mutationResult: Opera
   view.revision = 0;
   view.orders = null;
   view.phase = 'sorting';
-  state.host.debug('price view patched after forge', { viewId: view.id, rows: view.rows.length });
+  state.host.debug('list view patched after forge', { viewId: view.id, rows: view.rows.length });
   state.host.publishRows(describeRows(view));
 }
 
@@ -331,7 +331,7 @@ function handleViewMutation(state: ViewState, mutationResult: OperationResult): 
   else if (ACCEPTING_MUTATIONS.includes(name) || REBUILDING_MUTATIONS.includes(name)) invalidate(state);
 }
 
-export function createPriceView(host: ViewHost, { scope, counters }: ViewOptions): PriceView {
+export function createListView(host: ViewHost, { scope, counters }: ViewOptions): ListView {
   const state: ViewState = { host, scope, counters, isOn: false, sort: 'price', latest: null, current: null, view: null };
   return {
     watch: (operation) => watchList(state, operation),

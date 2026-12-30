@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Transport } from '../utils/shared/graphql';
-import { CRAWL_OPERATION } from '../utils/inventory/price-document';
-import { crawlList, slugOf } from '../utils/inventory/price-crawl';
+import { CRAWL_OPERATION } from '../utils/inventory/crawl-document';
+import { crawlList, slugOf } from '../utils/inventory/list-crawl';
 import { WALK_MAX_ROUNDS } from '../utils/shared/paging';
 import { cardIds, pageFrom } from './helpers/two-ended-list';
 

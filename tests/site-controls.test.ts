@@ -13,7 +13,7 @@ import {
   readDropdown,
   readTab,
   sortTriggerOf,
-} from '../utils/sort/site-controls';
+} from '../utils/lists/site-controls';
 import type { FrameWait } from '../utils/shared/frame-wait';
 import { mountSiteToolbar, type FixtureKind, type SiteToolbar } from './helpers/site-toolbar';
 

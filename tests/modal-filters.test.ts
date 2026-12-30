@@ -5,13 +5,13 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { APP_MOUNTED_ATTRIBUTE } from '../utils/shared/app-mounted';
-import { PRICE_VIEW_ATTRIBUTE } from '../utils/shared/price-signal';
+import { LIST_VIEW_ATTRIBUTE } from '../utils/shared/list-signal';
 import { GUARD_ATTRIBUTE, GUARD_READY } from '../utils/shared/refresh-signal';
 import { SITE_LOCK_PATH, type LockView } from '../utils/trades/lock-filter';
 import { createModalFilters, syncModalFilters } from '../utils/trades/modal-filters';
 import { syncModalRefreshButtons } from '../utils/trades/modal-refresh';
 import { updateShardSwitches } from '../utils/trades/shard-switch';
-import { syncRangeControl } from '../utils/sort/range-control';
+import { syncRangeControl } from '../utils/lists/range-control';
 import { installIntersectionObservers } from './helpers/intersection-observer';
 
 const read = (name: string) => readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), `../assets/${name}`), 'utf8');
@@ -106,7 +106,7 @@ beforeEach(() => {
   observers = installIntersectionObservers();
   document.documentElement.setAttribute(APP_MOUNTED_ATTRIBUTE, '');
   document.documentElement.setAttribute(GUARD_ATTRIBUTE, GUARD_READY);
-  document.documentElement.setAttribute(PRICE_VIEW_ATTRIBUTE, '2');
+  document.documentElement.setAttribute(LIST_VIEW_ATTRIBUTE, '2');
   document.head.innerHTML = `<style>${stylesheet}</style>`;
   document.body.innerHTML = '';
 });

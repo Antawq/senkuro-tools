@@ -6,23 +6,23 @@ import { filter, fromArray, mergeMap, pipe, subscribe } from 'wonka';
 
 import { installInventoryGuard } from '../utils/inventory/inventory-guard';
 import { LIST_OPERATION, type Variables } from '../utils/inventory/list-families';
-import type { Row, RowNode } from '../utils/inventory/price-crawl';
-import { createPrivateCursor, hasPrivateCursor } from '../utils/inventory/price-private';
+import type { Row, RowNode } from '../utils/inventory/list-crawl';
+import { createPrivateCursor, hasPrivateCursor } from '../utils/inventory/view-cursor';
 import { isCacheCursor } from '../utils/inventory/user-cards-cache';
 import { delegateExchange } from '../utils/shared/delegate-exchange';
 import type { ListScope } from '../utils/shared/list-scope';
 import {
-  PRICE_VIEW_ATTRIBUTE,
-  PRICE_VIEW_PROTOCOL,
-  priceOrderSignal,
-  priceRowsSignal,
-  priceStateSignal,
-  priceViewSignal,
-  type PriceRows,
-  type PriceState,
+  LIST_VIEW_ATTRIBUTE,
+  LIST_VIEW_PROTOCOL,
+  listOrderSignal,
+  listRowsSignal,
+  listStateSignal,
+  listViewSignal,
+  type ListRows,
+  type ListState,
   type ScopedRows,
   type ViewSort,
-} from '../utils/shared/price-signal';
+} from '../utils/shared/list-signal';
 import { GUARD_ATTRIBUTE, GUARD_READY, refreshRequestSignal, refreshResultSignal, type RefreshResult } from '../utils/shared/refresh-signal';
 import { pageFrom } from './helpers/two-ended-list';
 
@@ -179,15 +179,15 @@ const rig = ({ mounted = true, mutations = [], slow = false, onFetch, seedSsr }:
   const mount = () => guard.attach(client, siteClient);
   if (mounted) mount();
 
-  const states: PriceState[] = [];
-  const rows: PriceRows[] = [];
+  const states: ListState[] = [];
+  const rows: ListRows[] = [];
   const scopedRows: ScopedRows[] = [];
-  win.document.addEventListener(priceStateSignal.name, (event) => {
-    const scopedState = priceStateSignal.read(event as unknown as Event);
+  win.document.addEventListener(listStateSignal.name, (event) => {
+    const scopedState = listStateSignal.read(event as unknown as Event);
     if (scopedState) states.push({ name: scopedState.name, loaded: scopedState.loaded, total: scopedState.total });
   });
-  win.document.addEventListener(priceRowsSignal.name, (event) => {
-    const scoped = priceRowsSignal.read(event as unknown as Event);
+  win.document.addEventListener(listRowsSignal.name, (event) => {
+    const scoped = listRowsSignal.read(event as unknown as Event);
     if (scoped) {
       rows.push({ viewId: scoped.viewId, slugs: scoped.slugs, names: scoped.names });
       scopedRows.push(scoped);
@@ -217,14 +217,14 @@ const rig = ({ mounted = true, mutations = [], slow = false, onFetch, seedSsr }:
   const send = (name: string, detail: string) => win.document.dispatchEvent(new win.CustomEvent(name, { detail: detail as unknown as object }));
 
   const rawDetails: Record<string, string[]> = {};
-  for (const name of [priceStateSignal.name, priceRowsSignal.name, refreshResultSignal.name]) {
+  for (const name of [listStateSignal.name, listRowsSignal.name, refreshResultSignal.name]) {
     win.document.addEventListener(name, (event) => (rawDetails[name] ??= []).push(String((event as unknown as CustomEvent<unknown>).detail)));
   }
 
   const switchView = (isOn: boolean, scope: ListScope = 'grid', sort: ViewSort = 'price') =>
-    send(priceViewSignal.name, priceViewSignal.encode({ scope, isOn, sort }));
+    send(listViewSignal.name, listViewSignal.encode({ scope, isOn, sort }));
   const order = (sent: { viewId: number; revision: number; descending: number[]; ascending: number[] }, scope: ListScope = 'grid') =>
-    send(priceOrderSignal.name, priceOrderSignal.encode({ scope, ...sent }));
+    send(listOrderSignal.name, listOrderSignal.encode({ scope, ...sent }));
 
   const listFetches = () => fetchedRequests.filter((entry) => entry.operationName === LIST_OPERATION);
   const crawlFetches = () => fetchedRequests.filter((entry) => entry.operationName === 'senkutoolsPriceRows');
@@ -345,10 +345,10 @@ describe('installInventoryGuard', () => {
     it('marks the document ready once the swap has handed it the clients, and not before', async () => {
       const { win, mount } = rig({ mounted: false });
       expect(win.document.documentElement.getAttribute(GUARD_ATTRIBUTE)).toBeNull();
-      expect(win.document.documentElement.getAttribute(PRICE_VIEW_ATTRIBUTE)).toBeNull();
+      expect(win.document.documentElement.getAttribute(LIST_VIEW_ATTRIBUTE)).toBeNull();
       mount();
       expect(win.document.documentElement.getAttribute(GUARD_ATTRIBUTE)).toBe(GUARD_READY);
-      expect(win.document.documentElement.getAttribute(PRICE_VIEW_ATTRIBUTE)).toBe(String(PRICE_VIEW_PROTOCOL));
+      expect(win.document.documentElement.getAttribute(LIST_VIEW_ATTRIBUTE)).toBe(String(LIST_VIEW_PROTOCOL));
       await win.happyDOM.close();
     });
 
@@ -539,8 +539,8 @@ describe('installInventoryGuard', () => {
       await until(() => rows.length === 1);
       requestRefresh('picker');
       await settle();
-      expect(rawDetails[priceStateSignal.name]?.[0]).toMatch(/^\{"scope":"grid","name":"[a-z]+","loaded":\d+,"total":(\d+|null)\}$/);
-      expect(rawDetails[priceRowsSignal.name]?.[0]).toMatch(/^\{"scope":"grid","viewId":\d+,"slugs":\[.*\],"names":\[.*\]\}$/);
+      expect(rawDetails[listStateSignal.name]?.[0]).toMatch(/^\{"scope":"grid","name":"[a-z]+","loaded":\d+,"total":(\d+|null)\}$/);
+      expect(rawDetails[listRowsSignal.name]?.[0]).toMatch(/^\{"scope":"grid","viewId":\d+,"slugs":\[.*\],"names":\[.*\]\}$/);
       expect(rawDetails[refreshResultSignal.name]?.at(-1)).toMatch(/^\{"scope":"picker","outcome":"[a-z]+"\}$/);
       await win.happyDOM.close();
     });

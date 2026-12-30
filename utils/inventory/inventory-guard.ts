@@ -5,14 +5,14 @@ import type { Transport } from '../shared/graphql';
 import type { ListScope } from '../shared/list-scope';
 import type { PageWindow } from '../shared/page-window';
 import { createPageLedger } from '../shared/request-ledger';
-import { PRICE_VIEW_ATTRIBUTE, PRICE_VIEW_PROTOCOL, priceOrderSignal, priceRowsSignal, priceStateSignal, priceViewSignal } from '../shared/price-signal';
+import { LIST_VIEW_ATTRIBUTE, LIST_VIEW_PROTOCOL, listOrderSignal, listRowsSignal, listStateSignal, listViewSignal } from '../shared/list-signal';
 import { GUARD_ATTRIBUTE, GUARD_READY, refreshRequestSignal, refreshResultSignal, type RefreshOutcome } from '../shared/refresh-signal';
 import { listScopeOf, type Variables } from './list-families';
-import { crawlList } from './price-crawl';
-import { crawlDocumentOf } from './price-document';
-import { priceExchange } from './price-exchange';
-import type { ViewHost } from './price-view';
-import { createPriceViews, type PriceViews } from './price-views';
+import { crawlList } from './list-crawl';
+import { crawlDocumentOf } from './crawl-document';
+import { listExchange } from './list-exchange';
+import type { ViewHost } from './list-view';
+import { createListViews, type ListViews } from './list-views';
 import { createUserCardsCache, type UserCardsCache } from './user-cards-cache';
 
 const REDRIVE_POLICY = 'network-only';
@@ -59,7 +59,7 @@ function crawlForView(guard: Guard, ...[operation, report, signal]: Parameters<V
   const crawlDocument = crawlDocumentOf(operation.query);
   const url: unknown = operation.context.url;
   if (!crawlDocument || typeof url !== 'string' || url === '') {
-    guard.debug('price view cannot crawl', { hasDocument: crawlDocument !== null, hasUrl: typeof url === 'string' });
+    guard.debug('list view cannot crawl', { hasDocument: crawlDocument !== null, hasUrl: typeof url === 'string' });
     return Promise.resolve(null);
   }
   const variables: Variables = operation.variables ?? {};
@@ -67,7 +67,7 @@ function crawlForView(guard: Guard, ...[operation, report, signal]: Parameters<V
   const canReuseCache = scope !== null && CACHED_CRAWL_SCOPES.includes(scope);
   const cachedComplete = canReuseCache ? (guard.cache?.completeListOf(variables) ?? null) : null;
   if (cachedComplete) {
-    guard.debug('price view reused cached picker list', { rows: cachedComplete.rows.length });
+    guard.debug('list view reused cached picker list', { rows: cachedComplete.rows.length });
     report(cachedComplete.rows.length, cachedComplete.rows.length);
     return Promise.resolve({ ...cachedComplete, pageSize: crawlDocument.pageSize });
   }
@@ -93,13 +93,13 @@ function redriveList(guard: Guard, operation: Operation): void {
   guard.client?.reexecuteOperation(makeOperation(operation.kind, operation, context));
 }
 
-const createGuardViews = (guard: Guard): PriceViews =>
-  createPriceViews({
+const createGuardViews = (guard: Guard): ListViews =>
+  createListViews({
     isReady: () => guard.client !== null,
     crawl: (...request) => crawlForView(guard, ...request),
     redrive: (operation) => redriveList(guard, operation),
-    publishState: (scope, state) => publish(guard, priceStateSignal.name, priceStateSignal.encode({ scope, ...state })),
-    publishRows: (scope, rows) => publish(guard, priceRowsSignal.name, priceRowsSignal.encode({ scope, ...rows })),
+    publishState: (scope, state) => publish(guard, listStateSignal.name, listStateSignal.encode({ scope, ...state })),
+    publishRows: (scope, rows) => publish(guard, listRowsSignal.name, listRowsSignal.encode({ scope, ...rows })),
     debug: guard.debug,
   });
 
@@ -112,16 +112,16 @@ function enqueueRefresh(guard: Guard, run: () => Promise<RefreshOutcome>): Promi
   return outcome;
 }
 
-function refreshOnRequest(guard: Guard, cache: UserCardsCache, priceViews: PriceViews, scope: ListScope): Promise<RefreshOutcome> {
+function refreshOnRequest(guard: Guard, cache: UserCardsCache, listViews: ListViews, scope: ListScope): Promise<RefreshOutcome> {
   if (!guard.client) return Promise.resolve('nothing');
   const route = guard.pageWindow.location.pathname;
   if (!cache.hasScope(scope, route)) {
-    if (VIEWS_RESTARTED_BY_REFRESH.includes(scope)) priceViews.restart(scope);
+    if (VIEWS_RESTARTED_BY_REFRESH.includes(scope)) listViews.restart(scope);
     return Promise.resolve('nothing');
   }
   return enqueueRefresh(guard, () => {
     const refreshPromise = cache.refreshScope(scope, route);
-    if (VIEWS_RESTARTED_BY_REFRESH.includes(scope)) priceViews.restart(scope);
+    if (VIEWS_RESTARTED_BY_REFRESH.includes(scope)) listViews.restart(scope);
     return refreshPromise;
   });
 }
@@ -131,26 +131,26 @@ const publishRefreshResult = (guard: Guard, scope: ListScope, outcome: RefreshOu
     new guard.pageWindow.CustomEvent(refreshResultSignal.name, { detail: refreshResultSignal.encode({ scope, outcome }) })
   );
 
-function handleRefreshRequest(guard: Guard, cache: UserCardsCache, priceViews: PriceViews, event: Event): void {
+function handleRefreshRequest(guard: Guard, cache: UserCardsCache, listViews: ListViews, event: Event): void {
   const scope = refreshRequestSignal.read(event)?.scope;
   if (!scope) return;
-  void refreshOnRequest(guard, cache, priceViews, scope)
+  void refreshOnRequest(guard, cache, listViews, scope)
     .catch((): RefreshOutcome => 'failed')
     .then((outcome) => publishRefreshResult(guard, scope, outcome));
 }
 
-function handlePriceSwitch(priceViews: PriceViews, event: Event): void {
-  const priceSwitch = priceViewSignal.read(event);
-  if (!priceSwitch) return;
-  if (priceSwitch.isOn) priceViews.start(priceSwitch.scope, priceSwitch.sort);
-  else priceViews.stop(priceSwitch.scope);
+function handleListSwitch(listViews: ListViews, event: Event): void {
+  const listSwitch = listViewSignal.read(event);
+  if (!listSwitch) return;
+  if (listSwitch.isOn) listViews.start(listSwitch.scope, listSwitch.sort);
+  else listViews.stop(listSwitch.scope);
 }
 
-function handlePriceOrder(priceViews: PriceViews, event: Event): void {
-  const scopedOrder = priceOrderSignal.read(event);
+function handleListOrder(listViews: ListViews, event: Event): void {
+  const scopedOrder = listOrderSignal.read(event);
   if (!scopedOrder) return;
   const { scope, ...order } = scopedOrder;
-  priceViews.receiveOrder(scope, order);
+  listViews.receiveOrder(scope, order);
 }
 
 function attach(guard: Guard, client: Client, siteClient?: Client): void {
@@ -158,7 +158,7 @@ function attach(guard: Guard, client: Client, siteClient?: Client): void {
   guard.siteClient = siteClient ?? null;
   const root = guard.pageWindow.document.documentElement;
   root.setAttribute(GUARD_ATTRIBUTE, GUARD_READY);
-  root.setAttribute(PRICE_VIEW_ATTRIBUTE, String(PRICE_VIEW_PROTOCOL));
+  root.setAttribute(LIST_VIEW_ATTRIBUTE, String(LIST_VIEW_PROTOCOL));
   guard.debug('urql client', 'attached');
 }
 
@@ -182,12 +182,12 @@ export function installInventoryGuard(pageWindow: PageWindow): InventoryGuard {
     debug: guard.debug,
   });
   guard.cache = cache;
-  const priceViews = createGuardViews(guard);
-  pageWindow.document.addEventListener(refreshRequestSignal.name, (event) => handleRefreshRequest(guard, cache, priceViews, event));
-  pageWindow.document.addEventListener(priceViewSignal.name, (event) => handlePriceSwitch(priceViews, event));
-  pageWindow.document.addEventListener(priceOrderSignal.name, (event) => handlePriceOrder(priceViews, event));
+  const listViews = createGuardViews(guard);
+  pageWindow.document.addEventListener(refreshRequestSignal.name, (event) => handleRefreshRequest(guard, cache, listViews, event));
+  pageWindow.document.addEventListener(listViewSignal.name, (event) => handleListSwitch(listViews, event));
+  pageWindow.document.addEventListener(listOrderSignal.name, (event) => handleListOrder(listViews, event));
   return {
-    exchanges: [priceExchange(priceViews), cache.exchange],
+    exchanges: [listExchange(listViews), cache.exchange],
     attach: (client, siteClient) => attach(guard, client, siteClient),
   };
 }

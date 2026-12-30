@@ -3,7 +3,7 @@ import type { FrameWait } from '../shared/frame-wait';
 import { LIST_TOOLBARS } from '../shared/site-places';
 import { MODAL } from '../shared/trade-modal';
 import { applyFilters, chooseSort, chooseTab, filterTriggerOf, flipDirection, readDirection, sortTriggerOf } from './site-controls';
-import { memoryPlaceOf } from './sort-places';
+import { memoryPlaceOf } from './list-places';
 
 export interface MemoryRestoreHost {
   isReady: () => boolean;

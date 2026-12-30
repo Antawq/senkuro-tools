@@ -4,17 +4,17 @@ import { writeAttribute } from '../shared/dom';
 import { canFilterLists } from '../shared/list-filters';
 import type { ListScope } from '../shared/list-scope';
 import { retriggerPaging } from '../shared/paging-sentinel';
-import { priceRowsSignal, priceStateSignal, type PriceOrder, type PriceRows, type ViewSort } from '../shared/price-signal';
+import { listRowsSignal, listStateSignal, type ListOrder, type ListRows, type ViewSort } from '../shared/list-signal';
 import type { Settings } from '../shared/settings';
 import { createNameFilter, isSearchEntered, readSearch, searchKeyOf, writeSearch, writeSearchEntered } from './name-search';
-import { createPriceLookup, listOrders } from './price-order';
+import { createPriceLookup, listOrders } from './list-order';
 import { rangeKeyOf, readRange, writeRange, type PriceRange } from './price-range';
 import { RANGE_TEXT, rangeLabelOf, removeRangeControl, syncRangeControl } from './range-control';
 import { EMPTY_LIST_TEXT, syncEmptyNote } from './range-note';
 import { DIRECTION_ASCENDING, MENU, MENU_ITEM, MODE_ATTRIBUTE, OWN_ITEM, PRICE_MODE, SEARCH_STATE_ATTRIBUTE } from './sort-dom';
 import { cardsOf, clearOrder, markState, orderCards } from './sort-grid';
 import { decorateMenu, isPriceMode, reflectLabel } from './sort-menu';
-import { findClickedPlace, findMenuPlace, findPlaces, type ClickedPlace, type SortPlace } from './sort-places';
+import { findClickedPlace, findMenuPlace, findPlaces, type ClickedPlace, type SortPlace } from './list-places';
 
 const STALL_MS = 15000;
 
@@ -34,14 +34,14 @@ interface SentOrder extends PriceInputs {
 
 export interface SortHost {
   setView: (isOn: boolean, sort: ViewSort) => void;
-  sendOrder: (order: PriceOrder) => void;
+  sendOrder: (order: ListOrder) => void;
   runAfter: (run: () => void, delayMs: number) => void;
   schedule: () => void;
   rememberRange?: (toolbar: Element, range: PriceRange | null) => void;
   searchFailed?: (toolbar: Element) => void;
 }
 
-export interface PriceSort {
+export interface ListController {
   sync: (database: Database, settings: Pick<Settings, 'commission'>) => void;
   applyPriceSort: (toolbar: Element) => void;
   applyRange: (toolbar: Element, range: PriceRange | null) => void;
@@ -78,7 +78,7 @@ interface SortState {
   sort: ViewSort;
   percent: number | null;
   eventCount: number;
-  rows: PriceRows | null;
+  rows: ListRows | null;
   revision: number;
   inputs: PriceInputs | null;
   sentWith: SentOrder | null;
@@ -329,7 +329,7 @@ function handleSortClick(state: SortState, event: Event): void {
 const isListening = (state: SortState, scope: ListScope): boolean => scope === state.scope && isViewRunning(state);
 
 function handleViewState(state: SortState, event: Event): void {
-  const viewState = priceStateSignal.read(event);
+  const viewState = listStateSignal.read(event);
   if (!viewState || !isListening(state, viewState.scope)) return;
   state.eventCount += 1;
   if (viewState.name === 'loading') {
@@ -345,10 +345,10 @@ function handleViewState(state: SortState, event: Event): void {
   state.host.schedule();
 }
 
-const isStale = ({ phase, rows }: SortState, { viewId }: PriceRows): boolean => phase === 'ready' && rows !== null && viewId <= rows.viewId;
+const isStale = ({ phase, rows }: SortState, { viewId }: ListRows): boolean => phase === 'ready' && rows !== null && viewId <= rows.viewId;
 
 function handleViewRows(state: SortState, event: Event): void {
-  const scopedRows = priceRowsSignal.read(event);
+  const scopedRows = listRowsSignal.read(event);
   if (!scopedRows || !isListening(state, scopedRows.scope) || isStale(state, scopedRows)) return;
   state.eventCount += 1;
   state.rows = { viewId: scopedRows.viewId, slugs: scopedRows.slugs, names: scopedRows.names };
@@ -357,7 +357,7 @@ function handleViewRows(state: SortState, event: Event): void {
   if (state.inputs && state.place && isWanted(state.place.toolbar)) sendOrder(state, state.inputs);
 }
 
-export function createPriceSort(pageDocument: Document, scope: ListScope, host: SortHost): PriceSort {
+export function createListController(pageDocument: Document, scope: ListScope, host: SortHost): ListController {
   const state: SortState = {
     pageDocument,
     scope,

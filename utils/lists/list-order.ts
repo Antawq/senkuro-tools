@@ -1,6 +1,6 @@
 import { PRICE_DECIMALS, effectivePrice } from '../shared/cards';
 import type { Database } from '../shared/database';
-import type { ViewSort } from '../shared/price-signal';
+import type { ViewSort } from '../shared/list-signal';
 import { isInRange, type PriceRange } from './price-range';
 
 interface Entry {

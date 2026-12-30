@@ -2,7 +2,7 @@ import type { FilterMemory, MemoryPlace, PlaceMemory } from '../shared/filter-me
 import { LIST_TOOLBARS, USER_CARD_FILTERS } from '../shared/site-places';
 import { MENU, MENU_ITEM } from './sort-dom';
 import { FILTER_BODY, directionButtonOf, isResetClick, readDirection, readDropdown, readTab } from './site-controls';
-import { findClickedPlace, memoryPlaceOf } from './sort-places';
+import { findClickedPlace, memoryPlaceOf } from './list-places';
 
 export interface MemoryCaptureHost {
   nextFrame: (run: () => void) => void;

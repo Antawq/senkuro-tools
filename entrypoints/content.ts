@@ -49,17 +49,17 @@ import { createSearchView } from '@/utils/search/search-view';
 import { canFilterLists } from '@/utils/shared/list-filters';
 import { LIST_SCOPES } from '@/utils/shared/list-scope';
 import { createPageLoop } from '@/utils/shared/page-loop';
-import { priceOrderSignal, priceRowsSignal, priceStateSignal, priceViewSignal } from '@/utils/shared/price-signal';
+import { listOrderSignal, listRowsSignal, listStateSignal, listViewSignal } from '@/utils/shared/list-signal';
 import { isGuardReady, requestInventoryRefresh } from '@/utils/shared/refresh-signal';
 import type { ListSearch } from '@/utils/shared/search-field';
 import { loadSettings, watchSettings } from '@/utils/shared/settings';
 import { CATALOG, LIST_TOOLBARS, TRADE_WINDOW, USER_CARD_FILTERS } from '@/utils/shared/site-places';
 import { closeToolbarPanels } from '@/utils/shared/toolbar-panel';
 import { TOOLBAR } from '@/utils/shared/trade-modal';
-import { createMemoryCapture } from '@/utils/sort/memory-capture';
-import { createMemoryRestore } from '@/utils/sort/memory-restore';
-import { memoryPlaceOf } from '@/utils/sort/sort-places';
-import { createPriceSort } from '@/utils/sort/sort-view';
+import { createMemoryCapture } from '@/utils/lists/memory-capture';
+import { createMemoryRestore } from '@/utils/lists/memory-restore';
+import { memoryPlaceOf } from '@/utils/lists/list-places';
+import { createListController } from '@/utils/lists/list-controller';
 import { createTokenBar } from '@/utils/token/token-bar';
 import { createModalFilters } from '@/utils/trades/modal-filters';
 import { syncModalRefreshButtons, type ModalRefreshHost } from '@/utils/trades/modal-refresh';
@@ -121,10 +121,10 @@ export default defineContentScript({
       const place = memoryPlaceOf(toolbar);
       if (place) filterMemory.update(place, patch);
     };
-    const priceSorts = LIST_SCOPES.map((scope) =>
-      createPriceSort(document, scope, {
-        setView: (isOn, sort) => void document.dispatchEvent(new CustomEvent(priceViewSignal.name, { detail: priceViewSignal.encode({ scope, isOn, sort }) })),
-        sendOrder: (order) => void document.dispatchEvent(new CustomEvent(priceOrderSignal.name, { detail: priceOrderSignal.encode({ scope, ...order }) })),
+    const listControllers = LIST_SCOPES.map((scope) =>
+      createListController(document, scope, {
+        setView: (isOn, sort) => void document.dispatchEvent(new CustomEvent(listViewSignal.name, { detail: listViewSignal.encode({ scope, isOn, sort }) })),
+        sendOrder: (order) => void document.dispatchEvent(new CustomEvent(listOrderSignal.name, { detail: listOrderSignal.encode({ scope, ...order }) })),
         runAfter: (run, delayMs) => void ctx.setTimeout(run, delayMs),
         schedule: () => page.schedule(),
         rememberRange: (toolbar, range) => rememberOnToolbar(toolbar, { range }),
@@ -135,9 +135,9 @@ export default defineContentScript({
       })
     );
     const listSearch: ListSearch = {
-      search: (toolbar, query) => priceSorts.forEach((priceSort) => priceSort.applySearch(toolbar, query)),
-      enter: (toolbar) => priceSorts.forEach((priceSort) => priceSort.enterSearch(toolbar)),
-      leave: (toolbar) => priceSorts.forEach((priceSort) => priceSort.leaveSearch(toolbar)),
+      search: (toolbar, query) => listControllers.forEach((listController) => listController.applySearch(toolbar, query)),
+      enter: (toolbar) => listControllers.forEach((listController) => listController.enterSearch(toolbar)),
+      leave: (toolbar) => listControllers.forEach((listController) => listController.leaveSearch(toolbar)),
     };
     const shardSwitches = createShardSwitches((modal, shardView) => {
       rememberOnToolbar(modal.querySelector(TOOLBAR), { shardView });
@@ -152,9 +152,9 @@ export default defineContentScript({
       hasTouched: memoryCapture.hasTouched,
       wait: createFrameWait(nextFrame),
       restoreOwn: (toolbar, saved) => {
-        for (const priceSort of priceSorts) {
-          if (saved.sort === 'price') priceSort.applyPriceSort(toolbar);
-          if (saved.range !== null && canFilterLists(document)) priceSort.applyRange(toolbar, saved.range);
+        for (const listController of listControllers) {
+          if (saved.sort === 'price') listController.applyPriceSort(toolbar);
+          if (saved.range !== null && canFilterLists(document)) listController.applyRange(toolbar, saved.range);
         }
         if (saved.shardView !== null) shardSwitches.applyView(toolbar, saved.shardView);
         if (saved.lock !== null) modalFilters.applyLock(toolbar, saved.lock);
@@ -172,7 +172,7 @@ export default defineContentScript({
         { name: 'profile value', place: NICKNAME_PLACES, sync: () => updateProfileBadge({ db: database, valuation: settings, redraw: () => page.schedule() }) },
         { name: 'inventory refresh', place: USER_CARD_FILTERS, sync: () => syncRefreshButton(inventoryRefresh) },
         { name: 'filter memory', place: LIST_TOOLBARS, sync: memoryRestore.sync },
-        { name: 'price sort', place: LIST_TOOLBARS, sync: () => priceSorts.forEach((priceSort) => priceSort.sync(database, settings)) },
+        { name: 'price sort', place: LIST_TOOLBARS, sync: () => listControllers.forEach((listController) => listController.sync(database, settings)) },
         { name: 'poster', place: USER_CARD_FILTERS, sync: () => syncPosterButton(document, posterButtonHost) },
         { name: 'inventory search', place: LIST_TOOLBARS, sync: () => syncInventorySearch(document, listSearch) },
         { name: 'shard switch', place: TRADE_WINDOW, sync: shardSwitches.sync },
@@ -217,10 +217,10 @@ export default defineContentScript({
     ctx.addEventListener(document, 'click', searchView.handleClick, { capture: true });
     ctx.addEventListener(document, 'click', memoryCapture.handleClick, { capture: true });
     ctx.addEventListener(document, 'pointerdown', (event) => closeToolbarPanels(document, event.target), { capture: true });
-    for (const priceSort of priceSorts) {
-      ctx.addEventListener(document, 'click', priceSort.handleClick, { capture: true });
-      ctx.addEventListener(document, priceStateSignal.name, priceSort.handleState);
-      ctx.addEventListener(document, priceRowsSignal.name, priceSort.handleRows);
+    for (const listController of listControllers) {
+      ctx.addEventListener(document, 'click', listController.handleClick, { capture: true });
+      ctx.addEventListener(document, listStateSignal.name, listController.handleState);
+      ctx.addEventListener(document, listRowsSignal.name, listController.handleRows);
     }
     ctx.addEventListener(document, 'keydown', searchKeys.handleKeydown, { capture: true });
     ctx.addEventListener(document, 'input', searchKeys.handleInput, { capture: true });

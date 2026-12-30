@@ -1,27 +1,27 @@
 import type { Operation, OperationResult } from '@urql/core';
 
 import type { ListScope } from '../shared/list-scope';
-import type { PriceOrder, PriceRows, PriceState, ViewSort } from '../shared/price-signal';
+import type { ListOrder, ListRows, ListState, ViewSort } from '../shared/list-signal';
 import { listScopeOf } from './list-families';
-import { createPriceView, createViewCounters, type PageAnswer, type PriceView, type ViewHost } from './price-view';
+import { createListView, createViewCounters, type PageAnswer, type ListView, type ViewHost } from './list-view';
 
 export interface ViewsHost extends Omit<ViewHost, 'publishState' | 'publishRows'> {
-  publishState: (scope: ListScope, state: PriceState) => void;
-  publishRows: (scope: ListScope, rows: PriceRows) => void;
+  publishState: (scope: ListScope, state: ListState) => void;
+  publishRows: (scope: ListScope, rows: ListRows) => void;
 }
 
-export interface PriceViews {
+export interface ListViews {
   watch: (operation: Operation) => void;
   answer: (operation: Operation) => PageAnswer | null;
   forwarded: (operation: Operation) => Operation;
   start: (scope: ListScope, sort: ViewSort) => void;
   stop: (scope: ListScope) => void;
   restart: (scope: ListScope) => void;
-  receiveOrder: (scope: ListScope, order: PriceOrder) => void;
+  receiveOrder: (scope: ListScope, order: ListOrder) => void;
   handleMutation: (result: OperationResult) => void;
 }
 
-type ViewsByScope = Record<ListScope, PriceView>;
+type ViewsByScope = Record<ListScope, ListView>;
 
 const scopedHost = (host: ViewsHost, scope: ListScope): ViewHost => ({
   ...host,
@@ -31,16 +31,16 @@ const scopedHost = (host: ViewsHost, scope: ListScope): ViewHost => ({
 
 function createViewsByScope(host: ViewsHost): ViewsByScope {
   const counters = createViewCounters();
-  const viewFor = (scope: ListScope): PriceView => createPriceView(scopedHost(host, scope), { scope, counters });
+  const viewFor = (scope: ListScope): ListView => createListView(scopedHost(host, scope), { scope, counters });
   return { grid: viewFor('grid'), picker: viewFor('picker') };
 }
 
-function viewOf(views: ViewsByScope, operation: Operation): PriceView | null {
+function viewOf(views: ViewsByScope, operation: Operation): ListView | null {
   const scope = listScopeOf(operation.variables ?? {});
   return scope ? views[scope] : null;
 }
 
-export function createPriceViews(host: ViewsHost): PriceViews {
+export function createListViews(host: ViewsHost): ListViews {
   const views = createViewsByScope(host);
   return {
     watch: (operation) => viewOf(views, operation)?.watch(operation),

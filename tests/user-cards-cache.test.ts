@@ -4,7 +4,7 @@ import { Client, cacheExchange, gql, makeResult, type Exchange, type Operation, 
 import { filter, fromArray, mergeMap, pipe, subscribe } from 'wonka';
 
 import type { Variables } from '../utils/inventory/list-families';
-import type { Row, RowNode } from '../utils/inventory/price-crawl';
+import type { Row, RowNode } from '../utils/inventory/list-crawl';
 import {
   CACHED_PAGE_STEP_COUNT,
   INITIAL_CACHED_ROW_COUNT,

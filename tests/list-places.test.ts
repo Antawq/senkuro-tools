@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { memoryPlaceOf } from '../utils/sort/sort-places';
+import { memoryPlaceOf } from '../utils/lists/list-places';
 
 const windowOf = (hint: string, title = 'Твои карточки'): string => `
   <div class="modal-content modal-content--trade">

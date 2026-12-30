@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest';
 
-import { priceOrderSignal, priceRowsSignal, priceStateSignal, priceViewSignal, type ScopedOrder, type ScopedRows } from '../utils/shared/price-signal';
+import { listOrderSignal, listRowsSignal, listStateSignal, listViewSignal, type ScopedOrder, type ScopedRows } from '../utils/shared/list-signal';
 
 const event = (detail?: unknown) => new CustomEvent('x', detail === undefined ? undefined : { detail });
 
 describe('the switch', () => {
   it('says whether the view is wanted, for which list, and in which order', () => {
-    expect(priceViewSignal.read(event(priceViewSignal.encode({ scope: 'grid', isOn: true, sort: 'price' })))).toEqual({
+    expect(listViewSignal.read(event(listViewSignal.encode({ scope: 'grid', isOn: true, sort: 'price' })))).toEqual({
       scope: 'grid',
       isOn: true,
       sort: 'price',
     });
-    expect(priceViewSignal.read(event(priceViewSignal.encode({ scope: 'picker', isOn: false, sort: 'site' })))).toEqual({
+    expect(listViewSignal.read(event(listViewSignal.encode({ scope: 'picker', isOn: false, sort: 'site' })))).toEqual({
       scope: 'picker',
       isOn: false,
       sort: 'site',
@@ -32,20 +32,20 @@ describe('the switch', () => {
       5,
       { isOn: true },
     ]) {
-      expect(priceViewSignal.read(event(detail))).toBeNull();
+      expect(listViewSignal.read(event(detail))).toBeNull();
     }
   });
 });
 
 describe('the state', () => {
   it('names the list, the state and how far the list is', () => {
-    expect(priceStateSignal.read(event(priceStateSignal.encode({ scope: 'grid', name: 'loading', loaded: 40, total: 100 })))).toEqual({
+    expect(listStateSignal.read(event(listStateSignal.encode({ scope: 'grid', name: 'loading', loaded: 40, total: 100 })))).toEqual({
       scope: 'grid',
       name: 'loading',
       loaded: 40,
       total: 100,
     });
-    expect(priceStateSignal.read(event(priceStateSignal.encode({ scope: 'picker', name: 'failed', loaded: 0, total: null })))).toEqual({
+    expect(listStateSignal.read(event(listStateSignal.encode({ scope: 'picker', name: 'failed', loaded: 0, total: null })))).toEqual({
       scope: 'picker',
       name: 'failed',
       loaded: 0,
@@ -63,9 +63,9 @@ describe('the state', () => {
       'nonsense',
       undefined,
     ]) {
-      expect(priceStateSignal.read(event(detail))).toBeNull();
+      expect(listStateSignal.read(event(detail))).toBeNull();
     }
-    expect(priceStateSignal.read(event('{"scope":"grid","name":"ready","loaded":3,"total":"7"}'))).toEqual({
+    expect(listStateSignal.read(event('{"scope":"grid","name":"ready","loaded":3,"total":"7"}'))).toEqual({
       scope: 'grid',
       name: 'ready',
       loaded: 3,
@@ -77,13 +77,13 @@ describe('the state', () => {
 describe('the rows', () => {
   it('carry the list and the view they belong to and the slugs in the order of the list, with a null for a card without one', () => {
     const rows: ScopedRows = { scope: 'picker', viewId: 4, slugs: ['a-a', null, 'b-b'], names: ['Имя Name', null, null] };
-    expect(priceRowsSignal.read(event(priceRowsSignal.encode(rows)))).toEqual(rows);
+    expect(listRowsSignal.read(event(listRowsSignal.encode(rows)))).toEqual(rows);
   });
 
   it.each(['', ',"names":["one"]', ',"names":[1,2]', ',"names":"text"'])(
     'are read without the names when a page script of another version sends%s',
     (names) => {
-      expect(priceRowsSignal.read(event(`{"scope":"grid","viewId":1,"slugs":["a-a","b-b"]${names}}`))).toEqual({
+      expect(listRowsSignal.read(event(`{"scope":"grid","viewId":1,"slugs":["a-a","b-b"]${names}}`))).toEqual({
         scope: 'grid',
         viewId: 1,
         slugs: ['a-a', 'b-b'],
@@ -101,7 +101,7 @@ describe('the rows', () => {
       '{"viewId":1,"slugs":[]}',
       'nonsense',
     ]) {
-      expect(priceRowsSignal.read(event(detail))).toBeNull();
+      expect(listRowsSignal.read(event(detail))).toBeNull();
     }
   });
 });
@@ -109,7 +109,7 @@ describe('the rows', () => {
 describe('the order', () => {
   it('carries the list, both directions for the view and the revision of the prices', () => {
     const order: ScopedOrder = { scope: 'grid', viewId: 4, revision: 2, descending: [2, 0, 1], ascending: [1, 0, 2] };
-    expect(priceOrderSignal.read(event(priceOrderSignal.encode(order)))).toEqual(order);
+    expect(listOrderSignal.read(event(listOrderSignal.encode(order)))).toEqual(order);
   });
 
   it('is not read when a part is missing or is not a list of places', () => {
@@ -121,7 +121,7 @@ describe('the order', () => {
       '{"viewId":1,"revision":1,"descending":[0],"ascending":[0]}',
       'nonsense',
     ]) {
-      expect(priceOrderSignal.read(event(detail))).toBeNull();
+      expect(listOrderSignal.read(event(detail))).toBeNull();
     }
   });
 });

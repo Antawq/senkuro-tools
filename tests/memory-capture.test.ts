@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { MEMORY_PLACES, MEMORY_VERSION, createFilterMemory, type FilterMemory, type MemoryPlace, type PlaceMemory } from '../utils/shared/filter-memory';
-import { createMemoryCapture, type MemoryCapture } from '../utils/sort/memory-capture';
-import { directionButtonOf, filterTriggerOf, sortTriggerOf } from '../utils/sort/site-controls';
+import { createMemoryCapture, type MemoryCapture } from '../utils/lists/memory-capture';
+import { directionButtonOf, filterTriggerOf, sortTriggerOf } from '../utils/lists/site-controls';
 import { mountSiteToolbar, type FixtureKind, type SiteToolbar } from './helpers/site-toolbar';
 
 let site: SiteToolbar | null = null;

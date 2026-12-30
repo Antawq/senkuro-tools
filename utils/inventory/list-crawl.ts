@@ -2,7 +2,7 @@ import { ApiError, execute, type Transport } from '../shared/graphql';
 import { createListWalk, type WalkPage } from '../shared/list-walk';
 import { WALK_MAX_ROUNDS } from '../shared/paging';
 import type { Variables } from './list-families';
-import { CRAWL_OPERATION } from './price-document';
+import { CRAWL_OPERATION } from './crawl-document';
 import { TAIL_CURSOR_VARIABLE, TAIL_DIRECTION_VARIABLE } from './tail-list';
 
 export const DEFAULT_CONNECTION_TYPE = 'UserCardConnection';

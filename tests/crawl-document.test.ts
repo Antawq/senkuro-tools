@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { Kind, parse, print } from '@0no-co/graphql.web';
 
-import { CRAWL_OPERATION, crawlDocumentOf } from '../utils/inventory/price-document';
+import { CRAWL_OPERATION, crawlDocumentOf } from '../utils/inventory/crawl-document';
 import { USER_CARDS_PAGE_SIZE } from '../utils/shared/paging';
 
 const LIST = `

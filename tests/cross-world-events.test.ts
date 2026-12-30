@@ -6,7 +6,7 @@ import { searchSignal } from '../utils/search/search-event';
 import { createSearchPublisher } from '../utils/search/search-exchange';
 import { APP_MOUNTED_EVENT, publishAppMounted } from '../utils/shared/app-mounted';
 import type { PageWindow } from '../utils/shared/page-window';
-import { PRICE_VIEW_ATTRIBUTE, PRICE_VIEW_PROTOCOL, priceOrderSignal, priceRowsSignal, priceStateSignal, priceViewSignal } from '../utils/shared/price-signal';
+import { LIST_VIEW_ATTRIBUTE, LIST_VIEW_PROTOCOL, listOrderSignal, listRowsSignal, listStateSignal, listViewSignal } from '../utils/shared/list-signal';
 import { GUARD_ATTRIBUTE, GUARD_READY, refreshRequestSignal, refreshResultSignal } from '../utils/shared/refresh-signal';
 import { REPLAY_EVENT, TRADES_EVENT, createTradeStore, installCapture, listenForTrades } from '../utils/trades/trade-capture';
 
@@ -31,10 +31,10 @@ describe('cross-world events', () => {
   it('keep the ten event names', () => {
     expect([
       APP_MOUNTED_EVENT,
-      priceViewSignal.name,
-      priceStateSignal.name,
-      priceRowsSignal.name,
-      priceOrderSignal.name,
+      listViewSignal.name,
+      listStateSignal.name,
+      listRowsSignal.name,
+      listOrderSignal.name,
       refreshRequestSignal.name,
       refreshResultSignal.name,
       searchSignal.name,
@@ -55,7 +55,7 @@ describe('cross-world events', () => {
   });
 
   it('mark the page with the same attributes', () => {
-    expect([GUARD_ATTRIBUTE, GUARD_READY, PRICE_VIEW_ATTRIBUTE, PRICE_VIEW_PROTOCOL]).toEqual([
+    expect([GUARD_ATTRIBUTE, GUARD_READY, LIST_VIEW_ATTRIBUTE, LIST_VIEW_PROTOCOL]).toEqual([
       'data-senkutools-guard',
       'ready',
       'data-senkutools-price-view',
@@ -64,22 +64,22 @@ describe('cross-world events', () => {
   });
 
   it('send the price view switch as the same text', () => {
-    expect(priceViewSignal.encode({ scope: 'grid', isOn: true, sort: 'price' })).toBe('{"scope":"grid","isOn":true,"sort":"price"}');
-    expect(priceViewSignal.encode({ scope: 'picker', isOn: false, sort: 'site' })).toBe('{"scope":"picker","isOn":false,"sort":"site"}');
+    expect(listViewSignal.encode({ scope: 'grid', isOn: true, sort: 'price' })).toBe('{"scope":"grid","isOn":true,"sort":"price"}');
+    expect(listViewSignal.encode({ scope: 'picker', isOn: false, sort: 'site' })).toBe('{"scope":"picker","isOn":false,"sort":"site"}');
   });
 
   it('send the price view state as the same text, with and without a total', () => {
-    expect(priceStateSignal.encode({ scope: 'picker', name: 'loading', loaded: 40, total: 100 })).toBe(
+    expect(listStateSignal.encode({ scope: 'picker', name: 'loading', loaded: 40, total: 100 })).toBe(
       '{"scope":"picker","name":"loading","loaded":40,"total":100}'
     );
-    expect(priceStateSignal.encode({ scope: 'grid', name: 'failed', loaded: 0, total: null })).toBe('{"scope":"grid","name":"failed","loaded":0,"total":null}');
+    expect(listStateSignal.encode({ scope: 'grid', name: 'failed', loaded: 0, total: null })).toBe('{"scope":"grid","name":"failed","loaded":0,"total":null}');
   });
 
   it('send the crawled rows and the price order as the same text', () => {
-    expect(priceRowsSignal.encode({ scope: 'grid', viewId: 3, slugs: ['a-b', null], names: ['Имя', null] })).toBe(
+    expect(listRowsSignal.encode({ scope: 'grid', viewId: 3, slugs: ['a-b', null], names: ['Имя', null] })).toBe(
       '{"scope":"grid","viewId":3,"slugs":["a-b",null],"names":["Имя",null]}'
     );
-    expect(priceOrderSignal.encode({ scope: 'picker', viewId: 3, revision: 2, descending: [1, 0], ascending: [0, 1] })).toBe(
+    expect(listOrderSignal.encode({ scope: 'picker', viewId: 3, revision: 2, descending: [1, 0], ascending: [0, 1] })).toBe(
       '{"scope":"picker","viewId":3,"revision":2,"descending":[1,0],"ascending":[0,1]}'
     );
   });

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { PriceRange } from '../utils/sort/price-range';
-import { rangeLabelOf, removeRangeControl, syncRangeControl, type RangeView } from '../utils/sort/range-control';
+import type { PriceRange } from '../utils/lists/price-range';
+import { rangeLabelOf, removeRangeControl, syncRangeControl, type RangeView } from '../utils/lists/range-control';
 import { closeToolbarPanels, VIEWPORT_MARGIN_PX } from '../utils/shared/toolbar-panel';
 
 const toolbarHtml = (withRefresh = false) =>

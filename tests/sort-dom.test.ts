@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { SORT_TEXT, isOwnLabel, loadingLabelOf } from '../utils/sort/sort-dom';
+import { SORT_TEXT, isOwnLabel, loadingLabelOf } from '../utils/lists/sort-dom';
 
 describe('isOwnLabel', () => {
   it('knows every label the view writes on the sort button, whatever their text is', () => {

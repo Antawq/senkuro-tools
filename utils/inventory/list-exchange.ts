@@ -3,10 +3,10 @@ import { filter, makeSubject, map, merge, pipe, share, tap, type Subject } from 
 
 import { isSettled } from '../shared/urql-result';
 import { listScopeOf, listVariablesOf } from './list-families';
-import type { PriceViews } from './price-views';
+import type { ListViews } from './list-views';
 
-interface PriceRoute {
-  views: PriceViews;
+interface ListRoute {
+  views: ListViews;
   isSilent: (context: OperationContext) => boolean;
   answers: Subject<OperationResult>;
   releases: Subject<Operation>;
@@ -18,7 +18,7 @@ const isViewList = (operation: Operation): boolean => {
   return variables !== null && listScopeOf(variables) !== null;
 };
 
-function answer(route: PriceRoute, operation: Operation): boolean {
+function answer(route: ListRoute, operation: Operation): boolean {
   const data = route.views.answer(operation);
   if (!data) return false;
   if (route.heldKeys.delete(operation.key)) route.releases.next(makeOperation('teardown', operation, operation.context));
@@ -26,7 +26,7 @@ function answer(route: PriceRoute, operation: Operation): boolean {
   return true;
 }
 
-function routeOperation(route: PriceRoute, operation: Operation): Operation | null {
+function routeOperation(route: ListRoute, operation: Operation): Operation | null {
   if (operation.kind === 'teardown') {
     route.heldKeys.delete(operation.key);
     return operation;
@@ -39,19 +39,19 @@ function routeOperation(route: PriceRoute, operation: Operation): Operation | nu
   return route.views.forwarded(operation);
 }
 
-function noteSettledMutation(views: PriceViews, result: OperationResult): void {
+function noteSettledMutation(views: ListViews, result: OperationResult): void {
   if (result.operation.kind === 'mutation' && isSettled(result)) views.handleMutation(result);
 }
 
-function answerServedList(views: PriceViews, result: OperationResult): OperationResult {
+function answerServedList(views: ListViews, result: OperationResult): OperationResult {
   const data = isViewList(result.operation) ? views.answer(result.operation) : null;
   return data ? { ...makeResult(result.operation, { data }), stale: result.stale } : result;
 }
 
-export function priceExchange(views: PriceViews, isSilent: (context: OperationContext) => boolean = () => false): Exchange {
+export function listExchange(views: ListViews, isSilent: (context: OperationContext) => boolean = () => false): Exchange {
   return ({ forward }) =>
     (operations$) => {
-      const route: PriceRoute = { views, isSilent, answers: makeSubject(), releases: makeSubject(), heldKeys: new Set() };
+      const route: ListRoute = { views, isSilent, answers: makeSubject(), releases: makeSubject(), heldKeys: new Set() };
       const forwarded$ = pipe(
         share(operations$),
         map((operation: Operation) => routeOperation(route, operation)),

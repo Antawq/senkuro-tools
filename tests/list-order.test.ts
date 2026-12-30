@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { listOrders, priceOrder } from '../utils/sort/price-order';
+import { listOrders, priceOrder } from '../utils/lists/list-order';
 
 const prices: Record<string, number> = { cheap: 1.5, mid: 20, dear: 300, twin: 20, free: 0 };
 

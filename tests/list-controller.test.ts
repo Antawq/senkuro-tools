@@ -3,9 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { APP_MOUNTED_ATTRIBUTE } from '../utils/shared/app-mounted';
 import type { Database } from '../utils/shared/database';
 import type { ListScope } from '../utils/shared/list-scope';
-import { priceRowsSignal, priceStateSignal, type PriceOrder, type PriceStateName, type ViewSort } from '../utils/shared/price-signal';
-import type { PriceRange } from '../utils/sort/price-range';
-import { createPriceSort, type PriceSort, type SortHost } from '../utils/sort/sort-view';
+import { listRowsSignal, listStateSignal, type ListOrder, type ListStateName, type ViewSort } from '../utils/shared/list-signal';
+import type { PriceRange } from '../utils/lists/price-range';
+import { createListController, type ListController, type SortHost } from '../utils/lists/list-controller';
 import { installIntersectionObservers } from './helpers/intersection-observer';
 
 const database: Database = {
@@ -59,7 +59,7 @@ const checkedItems = (): string[] =>
     .filter((input) => input.checked)
     .map((input) => input.closest('label')?.textContent?.trim() ?? '');
 
-const press = (sort: PriceSort, element: Element | null): void => {
+const press = (sort: ListController, element: Element | null): void => {
   document.addEventListener('click', sort.handleClick, true);
   element?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
   document.removeEventListener('click', sort.handleClick, true);
@@ -68,7 +68,7 @@ const press = (sort: PriceSort, element: Element | null): void => {
 const setup = (scope: ListScope = 'grid') => {
   const views: boolean[] = [];
   const sorts: ViewSort[] = [];
-  const orders: PriceOrder[] = [];
+  const orders: ListOrder[] = [];
   const timers: (() => void)[] = [];
   const host: SortHost = {
     setView: (isOn, sort) => {
@@ -79,12 +79,12 @@ const setup = (scope: ListScope = 'grid') => {
     runAfter: (run) => void timers.push(run),
     schedule: vi.fn<() => void>(),
   };
-  const sort = createPriceSort(document, scope, host);
+  const sort = createListController(document, scope, host);
   const choose = () => press(sort, own());
-  const state = (name: PriceStateName, loaded = 0, total: number | null = null, from: ListScope = scope) =>
-    sort.handleState(new CustomEvent(priceStateSignal.name, { detail: priceStateSignal.encode({ scope: from, name, loaded, total }) }));
+  const state = (name: ListStateName, loaded = 0, total: number | null = null, from: ListScope = scope) =>
+    sort.handleState(new CustomEvent(listStateSignal.name, { detail: listStateSignal.encode({ scope: from, name, loaded, total }) }));
   const rows = (viewId: number, slugs: (string | null)[], from: ListScope = scope, names: (string | null)[] = slugs.map(() => null)) =>
-    sort.handleRows(new CustomEvent(priceRowsSignal.name, { detail: priceRowsSignal.encode({ scope: from, viewId, slugs, names }) }));
+    sort.handleRows(new CustomEvent(listRowsSignal.name, { detail: listRowsSignal.encode({ scope: from, viewId, slugs, names }) }));
   return { sort, host, views, sorts, orders, timers, choose, state, rows };
 };
 
@@ -470,7 +470,7 @@ describe('the view once the list is sorted', () => {
 });
 
 describe('the view that cannot run', () => {
-  const fallBack = (name: PriceStateName) => {
+  const fallBack = (name: ListStateName) => {
     render({ hasMoreCards: true });
     const harness = setup();
     enablePriceMode();
@@ -597,16 +597,16 @@ describe('what the page says', () => {
   it('is ignored when it is not a message of the view, or the price is not on', () => {
     render();
     const { sort, host, views, orders } = setup();
-    sort.handleState(new CustomEvent(priceStateSignal.name, { detail: priceStateSignal.encode({ scope: 'grid', name: 'failed', loaded: 0, total: null }) }));
-    sort.handleRows(new CustomEvent(priceRowsSignal.name, { detail: priceRowsSignal.encode({ scope: 'grid', viewId: 1, slugs: ['mid'], names: [null] }) }));
+    sort.handleState(new CustomEvent(listStateSignal.name, { detail: listStateSignal.encode({ scope: 'grid', name: 'failed', loaded: 0, total: null }) }));
+    sort.handleRows(new CustomEvent(listRowsSignal.name, { detail: listRowsSignal.encode({ scope: 'grid', viewId: 1, slugs: ['mid'], names: [null] }) }));
     expect(host.schedule).not.toHaveBeenCalled();
     enablePriceMode();
     sort.sync(database, settings);
     const before = vi.mocked(host.schedule).mock.calls.length;
-    sort.handleState(new CustomEvent(priceStateSignal.name, { detail: 'nonsense' }));
-    sort.handleState(new CustomEvent(priceStateSignal.name));
-    sort.handleRows(new CustomEvent(priceRowsSignal.name, { detail: 'nonsense' }));
-    sort.handleRows(new CustomEvent(priceRowsSignal.name));
+    sort.handleState(new CustomEvent(listStateSignal.name, { detail: 'nonsense' }));
+    sort.handleState(new CustomEvent(listStateSignal.name));
+    sort.handleRows(new CustomEvent(listRowsSignal.name, { detail: 'nonsense' }));
+    sort.handleRows(new CustomEvent(listRowsSignal.name));
     expect(vi.mocked(host.schedule).mock.calls.length).toBe(before);
     expect(views).toEqual([true]);
     expect(orders).toEqual([]);

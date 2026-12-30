@@ -1,6 +1,6 @@
 import { CARD_LINK, slugFromHref } from '../shared/cards';
 import type { Database } from '../shared/database';
-import { createPriceLookup, priceOrder } from './price-order';
+import { createPriceLookup, priceOrder } from './list-order';
 import { writeAttribute } from '../shared/dom';
 import { CARD, STATE_ATTRIBUTE, type GridState } from './sort-dom';
 

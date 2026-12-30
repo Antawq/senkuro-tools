@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { createRange, formatBound, isInRange, isReversed, parseBound, rangeKeyOf, readRange, writeRange } from '../utils/sort/price-range';
+import { createRange, formatBound, isInRange, isReversed, parseBound, rangeKeyOf, readRange, writeRange } from '../utils/lists/price-range';
 
 describe('parseBound', () => {
   it('reads a number typed with a comma or a point, with spaces between the digits', () => {

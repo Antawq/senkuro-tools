@@ -4,7 +4,7 @@ import { CombinedError, formatDocument, type Operation } from '@urql/core';
 import { MS_PER_SECOND } from '../shared/time';
 import { rowKeyOf } from './inventory-patch';
 import { CURSOR_KEY, LIST_OPERATION, type Variables } from './list-families';
-import { DEFAULT_CONNECTION_TYPE, DEFAULT_PAGE_INFO_TYPE, type Row, type RowNode } from './price-crawl';
+import { DEFAULT_CONNECTION_TYPE, DEFAULT_PAGE_INFO_TYPE, type Row, type RowNode } from './list-crawl';
 
 const MAX_FETCH_ATTEMPTS = 3;
 const BASE_RETRY_DELAY_MS = 500;

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { APP_MOUNTED_ATTRIBUTE } from '../utils/shared/app-mounted';
-import { PRICE_VIEW_ATTRIBUTE, PRICE_VIEW_PROTOCOL } from '../utils/shared/price-signal';
+import { LIST_VIEW_ATTRIBUTE, LIST_VIEW_PROTOCOL } from '../utils/shared/list-signal';
 import { GUARD_ATTRIBUTE, GUARD_READY } from '../utils/shared/refresh-signal';
 import { failInventorySearch, resetInventorySearchState, SEARCH_CLASS, syncInventorySearch } from '../utils/profile/inventory-search';
 
@@ -26,7 +26,7 @@ const DECK_BODY_HTML = `
     <div class="card-browse__cnt"><div class="card-browse__cnt-result"><div class="card-collect-preview"></div></div></div>
   </div>`;
 
-const READY_MARKS = { [APP_MOUNTED_ATTRIBUTE]: '', [GUARD_ATTRIBUTE]: GUARD_READY, [PRICE_VIEW_ATTRIBUTE]: String(PRICE_VIEW_PROTOCOL) };
+const READY_MARKS = { [APP_MOUNTED_ATTRIBUTE]: '', [GUARD_ATTRIBUTE]: GUARD_READY, [LIST_VIEW_ATTRIBUTE]: String(LIST_VIEW_PROTOCOL) };
 
 const markPage = (marks: Record<string, string>) => {
   for (const name of Object.keys(READY_MARKS)) document.documentElement.removeAttribute(name);
@@ -154,7 +154,7 @@ describe('the search of the cards page', () => {
   });
 
   it.each([
-    ['before the site has mounted', { [GUARD_ATTRIBUTE]: GUARD_READY, [PRICE_VIEW_ATTRIBUTE]: '2' }],
+    ['before the site has mounted', { [GUARD_ATTRIBUTE]: GUARD_READY, [LIST_VIEW_ATTRIBUTE]: '2' }],
     ['without the page script', { [APP_MOUNTED_ATTRIBUTE]: '' }],
     ['with a page script that cannot leave rows out', { [APP_MOUNTED_ATTRIBUTE]: '', [GUARD_ATTRIBUTE]: GUARD_READY }],
   ])('is not drawn %s', (_when, marks) => {

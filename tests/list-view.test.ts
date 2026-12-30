@@ -3,11 +3,11 @@ import { describe, expect, it } from 'vitest';
 import { Client, gql, makeErrorResult, makeResult, type Operation, type OperationResult } from '@urql/core';
 
 import type { Variables } from '../utils/inventory/list-families';
-import type { Row } from '../utils/inventory/price-crawl';
-import { createPrivateCursor } from '../utils/inventory/price-private';
-import { createPriceView, createViewCounters, type PageAnswer, type ViewHost, type ViewList } from '../utils/inventory/price-view';
+import type { Row } from '../utils/inventory/list-crawl';
+import { createPrivateCursor } from '../utils/inventory/view-cursor';
+import { createListView, createViewCounters, type PageAnswer, type ViewHost, type ViewList } from '../utils/inventory/list-view';
 import type { ListScope } from '../utils/shared/list-scope';
-import type { PriceRows, PriceState } from '../utils/shared/price-signal';
+import type { ListRows, ListState } from '../utils/shared/list-signal';
 
 const LIST = gql`
   query fetchUserCards($userId: ID!, $after: String) {
@@ -70,8 +70,8 @@ interface Crawl {
 }
 
 const rig = ({ isReady = true, scope = 'grid' }: { isReady?: boolean; scope?: ListScope } = {}) => {
-  const states: PriceState[] = [];
-  const rows: PriceRows[] = [];
+  const states: ListState[] = [];
+  const rows: ListRows[] = [];
   const redrives: Operation[] = [];
   const crawls: Crawl[] = [];
   const host: ViewHost = {
@@ -85,7 +85,7 @@ const rig = ({ isReady = true, scope = 'grid' }: { isReady?: boolean; scope?: Li
     publishRows: (sent) => void rows.push(sent),
     debug: () => undefined,
   };
-  return { view: createPriceView(host, { scope, counters: createViewCounters() }), states, rows, redrives, crawls };
+  return { view: createListView(host, { scope, counters: createViewCounters() }), states, rows, redrives, crawls };
 };
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));

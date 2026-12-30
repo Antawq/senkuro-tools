@@ -3,12 +3,12 @@ import { describe, expect, it } from 'vitest';
 import { Client, gql, makeOperation, type Operation, type OperationResult } from '@urql/core';
 
 import type { Variables } from '../utils/inventory/list-families';
-import type { Row } from '../utils/inventory/price-crawl';
+import type { Row } from '../utils/inventory/list-crawl';
 import { createCursorLedger, cursorExchange } from '../utils/inventory/list-cursors';
-import { priceExchange } from '../utils/inventory/price-exchange';
-import { createPrivateCursor, hasPrivateCursor } from '../utils/inventory/price-private';
-import type { ViewList } from '../utils/inventory/price-view';
-import { createPriceViews } from '../utils/inventory/price-views';
+import { listExchange } from '../utils/inventory/list-exchange';
+import { createPrivateCursor, hasPrivateCursor } from '../utils/inventory/view-cursor';
+import type { ViewList } from '../utils/inventory/list-view';
+import { createListViews } from '../utils/inventory/list-views';
 import { delegateExchange } from '../utils/shared/delegate-exchange';
 import { SITE_URL, createSiteClient, nameOf, tick } from './helpers/site-client';
 
@@ -70,7 +70,7 @@ const rig = ({ delayMs = 0, foreignCursor }: { delayMs?: number; foreignCursor?:
   const silent = new WeakSet<object>();
   const holder: { client: Client | null } = { client: null };
   const crawls: number[] = [];
-  const views = createPriceViews({
+  const views = createListViews({
     isReady: () => true,
     crawl: () => {
       crawls.push(crawls.length);
@@ -89,7 +89,7 @@ const rig = ({ delayMs = 0, foreignCursor }: { delayMs?: number; foreignCursor?:
     url: SITE_URL,
     exchanges: [
       cursorExchange(ledger),
-      priceExchange(views, (context) => typeof context.fetch === 'function' && silent.has(context.fetch)),
+      listExchange(views, (context) => typeof context.fetch === 'function' && silent.has(context.fetch)),
       delegateExchange(site.client, (operation) => rekeyed.push(operation)),
     ],
   });
@@ -103,7 +103,7 @@ const rig = ({ delayMs = 0, foreignCursor }: { delayMs?: number; foreignCursor?:
   return { site, client, views, silent, rekeyed, browse, siteLists, crawls };
 };
 
-describe('priceExchange', () => {
+describe('listExchange', () => {
   it('passes the list to the site while it is off, in the order of the site', async () => {
     const { browse, siteLists } = rig();
     const { results, subscription } = browse(grid());

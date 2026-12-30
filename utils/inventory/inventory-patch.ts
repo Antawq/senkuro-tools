@@ -1,7 +1,7 @@
 import type { OperationResult } from '@urql/core';
 
 import { isEmptyFilter, matchesFilters, type ReceivedCard, type Variables } from './list-families';
-import { modifierOf, type Row, type RowNode } from './price-crawl';
+import { modifierOf, type Row, type RowNode } from './list-crawl';
 
 const DEFAULT_EDGE_TYPE = 'UserCardEdge';
 const DEFAULT_NODE_TYPE = 'UserCard';
