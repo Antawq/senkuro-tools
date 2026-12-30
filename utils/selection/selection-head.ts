@@ -1,6 +1,6 @@
 import { element, SITE_ICON_BUTTON } from '../shared/dom';
 import { closeIcon, posterIcon } from '../shared/svg';
-import { F_UNIT, formatAmount, hasR, R_RANK, UNKNOWN_MARK, type SideValue } from '../shared/trade-value';
+import { amountOf, F_UNIT, hasR, R_RANK, type SideValue } from '../shared/trade-value';
 
 const ICON_SIZE_PX = 20;
 const AMOUNT_SEPARATOR = ' · ';
@@ -26,8 +26,6 @@ export interface SelectionHead {
 }
 
 const countTextOf = ({ count }: SelectionSummary): string => `Выбрано: ${count}`;
-
-const amountOf = (amount: number, unit: string, isComplete: boolean): string => `${formatAmount(amount)}${unit}${isComplete ? '' : UNKNOWN_MARK}`;
 
 function valueTextOf({ value }: SelectionSummary): string {
   const inF = amountOf(value.f, F_UNIT, value.complete);

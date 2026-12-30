@@ -8,12 +8,14 @@ export interface PosterCardContent {
   image: CanvasImageSource | null;
   priceText: string | null;
   rank?: string;
+  isVeiled?: boolean;
 }
 
 export interface PosterContent {
   cards: readonly PosterCardContent[];
   heading: string;
   nickname: string | null;
+  total?: string | null;
   shouldShowQuantity: boolean;
 }
 
@@ -44,6 +46,8 @@ const SHADOW_OFFSET_Y_PX = 8;
 const QUANTITY_SIGN = '×';
 const CAPTION_SEPARATOR = ' · ';
 const PLACEHOLDER_MARK = '?';
+const VEIL_MARK = '18+';
+const VEIL_BLUR_RATIO = 0.12;
 
 const THEME_PROPERTIES = {
   background: '--senkutools-poster-background',
@@ -85,15 +89,16 @@ function drawArt(drawing: CanvasRenderingContext2D, cell: PosterCell, card: Post
   traceCard(drawing, cell);
   drawing.clip();
   drawing.imageSmoothingQuality = 'high';
+  if (card.isVeiled) drawing.filter = `blur(${Math.round(cell.width * VEIL_BLUR_RATIO)}px)`;
   drawing.drawImage(image, cell.x, cell.y, cell.width, cell.height);
   if (card.selected.shard) drawShardCracks(drawing, cell, card.rank, card.selected.slug, card.selected.quantity);
   drawing.restore();
 }
 
-function drawPlaceholderMark(drawing: CanvasRenderingContext2D, cell: PosterCell, theme: PosterTheme): void {
+function drawCardMark(drawing: CanvasRenderingContext2D, cell: PosterCell, mark: string, colour: string, theme: PosterTheme): void {
   drawing.font = fontOf(PLACEHOLDER_FONT_WEIGHT, Math.round(cell.width * PLACEHOLDER_FONT_RATIO), theme);
-  drawing.fillStyle = theme.mutedText;
-  drawing.fillText(PLACEHOLDER_MARK, cell.x + cell.width / 2, cell.y + cell.height / 2);
+  drawing.fillStyle = colour;
+  drawing.fillText(mark, cell.x + cell.width / 2, cell.y + cell.height / 2);
 }
 
 function drawCaption(drawing: CanvasRenderingContext2D, cell: PosterCell, caption: string, theme: PosterTheme): void {
@@ -109,9 +114,9 @@ function drawBandText(drawing: CanvasRenderingContext2D, layout: PosterLayout, t
 export async function renderPoster(content: PosterContent, theme: PosterTheme, host: RenderHost): Promise<Blob> {
   const cards = content.cards.slice(0, POSTER_CARDS_PER_PAGE).map((card) => ({ ...card, caption: captionOf(card, content.shouldShowQuantity) }));
   const heading = content.heading.trim();
-  const nickname = content.nickname?.trim();
+  const footer = [content.nickname?.trim(), content.total].filter(Boolean).join(CAPTION_SEPARATOR);
   const hasCaptions = cards.some((card) => card.caption !== '');
-  const layout = layoutPoster(cards.length, { hasHeading: heading !== '', hasFooter: Boolean(nickname), hasCaptions });
+  const layout = layoutPoster(cards.length, { hasHeading: heading !== '', hasFooter: footer !== '', hasCaptions });
   const canvas = host.createCanvas(layout.width, layout.height);
   const drawing = canvas.getContext('2d');
   if (!drawing) throw new Error('the poster canvas has no 2D context');
@@ -129,13 +134,14 @@ export async function renderPoster(content: PosterContent, theme: PosterTheme, h
     if (!card) return;
     drawCardBase(drawing, cell, theme);
     if (card.image) drawArt(drawing, cell, card, card.image);
-    else drawPlaceholderMark(drawing, cell, theme);
+    else drawCardMark(drawing, cell, PLACEHOLDER_MARK, theme.mutedText, theme);
+    if (card.image && card.isVeiled) drawCardMark(drawing, cell, VEIL_MARK, theme.text, theme);
     if (card.caption !== '') drawCaption(drawing, cell, card.caption, theme);
   });
-  if (nickname) {
+  if (footer !== '') {
     drawing.font = fontOf(FOOTER_FONT_WEIGHT, FOOTER_FONT_PX, theme);
     drawing.fillStyle = theme.mutedText;
-    drawBandText(drawing, layout, nickname, layout.height - POSTER_MARGIN_PX - layout.footerHeight / 2);
+    drawBandText(drawing, layout, footer, layout.height - POSTER_MARGIN_PX - layout.footerHeight / 2);
   }
   return canvasBlob(canvas, PNG_TYPE);
 }

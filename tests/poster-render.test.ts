@@ -37,6 +37,7 @@ const DRAWING_PROPERTIES = [
   'shadowOffsetY',
   'imageSmoothingEnabled',
   'imageSmoothingQuality',
+  'filter',
 ];
 const PAINTING_METHODS = ['fill', 'fillRect', 'drawImage', 'fillText', 'stroke'];
 
@@ -216,6 +217,22 @@ describe('renderPoster', () => {
       layout.width - 2 * POSTER_MARGIN_PX,
     ]);
     expect(nickname.state).toMatchObject({ fillStyle: THEME.mutedText, font: FOOTER_FONT, textAlign: 'center', textBaseline: 'middle' });
+  });
+
+  it('puts the sum next to the nickname, or alone when there is none', async () => {
+    expect(textsOf((await render(contentOf(cardsOf(1), { nickname: 'chu', total: 'Всего: 6F' }))).calls)).toEqual(['chu · Всего: 6F']);
+    expect(textsOf((await render(contentOf(cardsOf(1), { total: 'Всего: 6F' }))).calls)).toEqual(['Всего: 6F']);
+  });
+
+  it('blurs a veiled art and writes 18+ over it, and leaves the next one sharp', async () => {
+    const { calls } = await render(contentOf([{ ...cardOf(0), isVeiled: true }, cardOf(1)]));
+    const cell = cellAt(PLAIN, 2, 0);
+    const [veiled, plain] = callsNamed(calls, 'drawImage');
+    expect(veiled?.state.filter).toBe(`blur(${Math.round(cell.width * 0.12)}px)`);
+    expect(plain?.state.filter).toBeUndefined();
+    const mark = textCall(calls, '18+');
+    expect(mark.operands.slice(1)).toEqual([cell.x + cell.width / 2, cell.y + cell.height / 2]);
+    expect(mark.state.filter).toBeUndefined();
   });
 
   it('draws no nickname and leaves no footer band when the nickname is null or blank', async () => {

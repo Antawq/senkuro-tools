@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock, type MockInstance } from 'vitest';
 
 import type { PosterArt } from '../utils/poster/poster-art';
+import { DEFAULT_CHOICES } from '../utils/poster/poster-choices';
 import type { SelectedCard } from '../utils/poster/poster-cards';
 import {
   POSTER_TEXT,
@@ -13,6 +14,7 @@ import {
 } from '../utils/poster/poster-dialog';
 import { POSTER_CARDS_PER_PAGE } from '../utils/poster/poster-layout';
 import type { PosterContent } from '../utils/poster/poster-render';
+import { DEFAULT_SETTINGS } from '../utils/shared/settings';
 
 const cardOf = (slug: string, overrides: Partial<SelectedCard> = {}): SelectedCard => ({ slug, quantity: 1, ...overrides });
 
@@ -36,6 +38,7 @@ interface Rig {
   encode: Mock<PosterDialogHost['encode']>;
   download: Mock<PosterDialogHost['download']>;
   copyImage: Mock<PosterDialogHost['copyImage']>;
+  saveChoices: Mock<PosterDialogHost['saveChoices']>;
 }
 
 const createRig = (overrides: Partial<PosterDialogHost> = {}): Rig => {
@@ -61,10 +64,13 @@ const createRig = (overrides: Partial<PosterDialogHost> = {}): Rig => {
   );
   const download = vi.fn<PosterDialogHost['download']>();
   const copyImage = vi.fn<PosterDialogHost['copyImage']>(() => Promise.resolve());
+  const saveChoices = vi.fn<PosterDialogHost['saveChoices']>();
   const host: PosterDialogHost = {
     pageDocument: document,
     database: { 'alpha-s': { price: 10, name: 'Alpha', rank: 'S' } },
-    settings: { commission: true },
+    settings: { ...DEFAULT_SETTINGS, commission: true },
+    choices: DEFAULT_CHOICES,
+    saveChoices,
     fetchArt,
     loadImage,
     fetchNickname,
@@ -74,13 +80,14 @@ const createRig = (overrides: Partial<PosterDialogHost> = {}): Rig => {
     nextFrame: (run) => void frames.push(run),
     download,
     copyImage,
+    shareImage: null,
     ...overrides,
   };
   const flushFrames = async (): Promise<void> => {
     frames.splice(0).forEach((run) => run());
     await settle();
   };
-  return { host, frames, contents, closes, flushFrames, fetchArt, loadImage, fetchNickname, render, pack, encode, download, copyImage };
+  return { host, frames, contents, closes, flushFrames, fetchArt, loadImage, fetchNickname, render, pack, encode, download, copyImage, saveChoices };
 };
 
 const find = <T extends Element>(selector: string): T => {
@@ -233,19 +240,19 @@ describe('render requests', () => {
     expect(rig.contents.at(-1)).toMatchObject({ heading: 'Меняю', shouldShowQuantity: false });
   });
 
-  it('prices a card with the commission, without it, with a question mark when the database lacks it, and with null when prices are off', async () => {
+  it('prices a card in cards of its rank, with the commission or without it, and leaves the price out when the database lacks it or prices are off', async () => {
     const withCommission = createRig();
     await openReady(withCommission);
     expect(withCommission.contents[0]?.cards.map((card) => card.priceText)).toEqual([null, null]);
     change(toggle('prices'), true);
     await withCommission.flushFrames();
-    expect(withCommission.contents.at(-1)?.cards.map((card) => card.priceText)).toEqual(['8.00', '?']);
+    expect(withCommission.contents.at(-1)?.cards.map((card) => card.priceText)).toEqual(['8.00S', null]);
     closePosterDialogs(document);
-    const withoutCommission = createRig({ settings: { commission: false } });
+    const withoutCommission = createRig({ settings: { ...DEFAULT_SETTINGS, commission: false } });
     await openReady(withoutCommission);
     change(toggle('prices'), true);
     await withoutCommission.flushFrames();
-    expect(withoutCommission.contents.at(-1)?.cards.map((card) => card.priceText)).toEqual(['10.00', '?']);
+    expect(withoutCommission.contents.at(-1)?.cards.map((card) => card.priceText)).toEqual(['10.00S', null]);
   });
 
   it('toggles commission in poster controls independently of global host settings', async () => {
@@ -253,13 +260,13 @@ describe('render requests', () => {
     await openReady(rig);
     change(toggle('prices'), true);
     await rig.flushFrames();
-    expect(rig.contents.at(-1)?.cards.map((card) => card.priceText)).toEqual(['8.00', '?']);
+    expect(rig.contents.at(-1)?.cards.map((card) => card.priceText)).toEqual(['8.00S', null]);
     change(toggle('commission'), false);
     await rig.flushFrames();
-    expect(rig.contents.at(-1)?.cards.map((card) => card.priceText)).toEqual(['10.00', '?']);
+    expect(rig.contents.at(-1)?.cards.map((card) => card.priceText)).toEqual(['10.00S', null]);
     change(toggle('commission'), true);
     await rig.flushFrames();
-    expect(rig.contents.at(-1)?.cards.map((card) => card.priceText)).toEqual(['8.00', '?']);
+    expect(rig.contents.at(-1)?.cards.map((card) => card.priceText)).toEqual(['8.00S', null]);
   });
 
   it('passes the quantity of every card and the quantity toggle to the renderer', async () => {
@@ -660,7 +667,7 @@ describe('download all', () => {
     expect(rig.render.mock.calls.map(([content]) => slugsOf(content))).toEqual([sliceOf(0, 21), sliceOf(21, 41), sliceOf(41, 61)]);
     for (const [content] of rig.render.mock.calls) {
       expect(content.heading).toBe('Меняю');
-      expect(content.cards.every((card) => card.priceText !== null)).toBe(true);
+      expect(content.total !== null).toBe(true);
     }
     expect(rig.pack).toHaveBeenCalledTimes(1);
     expect(rig.pack.mock.calls[0]?.[0].map((entry) => entry.name)).toEqual([
@@ -912,7 +919,7 @@ describe('toggles', () => {
     boxOf('prices').dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }));
     await rig.flushFrames();
     expect(rig.render).toHaveBeenCalledTimes(1);
-    expect(rig.contents.at(-1)?.cards.every((card) => card.priceText !== null)).toBe(true);
+    expect(rig.contents.at(-1)?.total !== null).toBe(true);
   });
 });
 
@@ -1053,5 +1060,99 @@ describe('edge cases', () => {
     resolveNickname('Sena');
     await settleLong();
     expect(rig.render.mock.calls.slice(-2).map(([content]) => content.nickname)).toEqual(['Sena', 'Sena']);
+  });
+});
+
+describe('the choices of the last poster', () => {
+  const choices = {
+    heading: 'Меняю',
+    hasNickname: false,
+    hasQuantity: false,
+    hasPrices: true,
+    hasCommission: false,
+    isExplicitVeiled: false,
+    format: 'webp',
+  } as const;
+
+  it('are there when the window opens again, the commission among them', async () => {
+    const rig = createRig({ choices });
+    await openReady(rig);
+    expect(heading().value).toBe('Меняю');
+    expect(['nickname', 'quantity', 'prices', 'commission'].map((name) => toggle(name).checked)).toEqual([false, false, true, false]);
+    expect(document.querySelector('.senkutools-poster__format[aria-pressed="true"]')?.textContent).toBe('WebP');
+    expect(rig.contents[0]).toMatchObject({ heading: 'Меняю', nickname: null, shouldShowQuantity: false });
+    expect(rig.fetchNickname).not.toHaveBeenCalled();
+  });
+
+  it('are handed over after every change, the file format too', async () => {
+    const rig = createRig();
+    await openReady(rig);
+    change(toggle('prices'), true);
+    expect(rig.saveChoices).toHaveBeenLastCalledWith({ ...DEFAULT_CHOICES, hasPrices: true, hasCommission: true });
+    heading().value = 'Ищу';
+    heading().dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelectorAll<HTMLButtonElement>('.senkutools-poster__format')[0]?.click();
+    expect(rig.saveChoices).toHaveBeenLastCalledWith({ ...DEFAULT_CHOICES, heading: 'Ищу', hasPrices: true, hasCommission: true, format: 'png' });
+  });
+});
+
+describe('the prices of a poster', () => {
+  it('come with the sum of every selected card, not only of the shown page, and go with it', async () => {
+    const rig = createRig({ settings: { ...DEFAULT_SETTINGS, commission: false }, database: { 'alpha-f': { price: 2, name: 'Alpha', rank: 'F' } } });
+    await openReady(rig, [...Array.from({ length: POSTER_CARDS_PER_PAGE }, (_, index) => cardOf(`x${index}-f`)), cardOf('alpha-f', { quantity: 3 })]);
+    expect(rig.contents[0]?.total).toBeNull();
+    change(toggle('prices'), true);
+    await rig.flushFrames();
+    expect(rig.contents.at(-1)?.total).toMatch(/^Всего: [\d.]+F\?$/);
+    closePosterDialogs(document);
+    const priced = createRig({ settings: { ...DEFAULT_SETTINGS, commission: false }, database: { 'alpha-f': { price: 2, name: 'Alpha', rank: 'F' } } });
+    await openReady(priced, [cardOf('alpha-f', { quantity: 3 })]);
+    change(toggle('prices'), true);
+    await priced.flushFrames();
+    expect(priced.contents.at(-1)?.total).toBe('Всего: 6F');
+  });
+});
+
+describe('the art of an 18+ card', () => {
+  const withExplicit = (): Partial<PosterDialogHost> => ({
+    fetchArt: (slugs) => Promise.resolve(new Map(slugs.map((slug) => [slug, { ...artOf(slug), isExplicit: slug === 'adult-x' }]))),
+  });
+  const veilRow = () => toggle('veil').closest('label');
+
+  it('is veiled unless it is asked for, and only that art', async () => {
+    const rig = createRig(withExplicit());
+    await openReady(rig, [cardOf('alpha-s'), cardOf('adult-x')]);
+    expect(rig.contents[0]?.cards.map(({ isVeiled }) => isVeiled)).toEqual([false, true]);
+    expect(veilRow()?.hidden).toBe(false);
+    change(toggle('veil'), false);
+    await rig.flushFrames();
+    expect(rig.contents.at(-1)?.cards.map(({ isVeiled }) => isVeiled)).toEqual([false, false]);
+  });
+
+  it('has no switch on a poster without such cards', async () => {
+    const rig = createRig();
+    await openReady(rig);
+    expect(veilRow()?.hidden).toBe(true);
+  });
+});
+
+describe('sharing', () => {
+  it('has a button of its own where the system can share an image', async () => {
+    const shareImage = vi.fn<NonNullable<PosterDialogHost['shareImage']>>(() => Promise.resolve());
+    const rig = createRig({ shareImage });
+    await openReady(rig);
+    press('share');
+    await settle();
+    expect(shareImage).toHaveBeenCalledWith(expect.objectContaining({ type: 'image/png' }), 'senkutools-poster-sena.png');
+    expect(note()).toBe('');
+    shareImage.mockRejectedValueOnce(new Error('no'));
+    press('share');
+    await settle();
+    expect(note()).toContain(POSTER_TEXT.shareFailed);
+  });
+
+  it('has none elsewhere', async () => {
+    await openReady(createRig());
+    expect(document.querySelector('.senkutools-poster__share')).toBeNull();
   });
 });

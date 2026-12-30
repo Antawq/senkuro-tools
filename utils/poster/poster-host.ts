@@ -1,8 +1,9 @@
 import type { Database } from '../shared/database';
 import { element } from '../shared/dom';
-import type { Settings } from '../shared/settings';
+import type { Valuation } from '../shared/trade-value';
 import { packArchive } from './poster-archive';
 import { fetchPosterArt, loadArtImage } from './poster-art';
+import type { PosterChoices } from './poster-choices';
 import type { PosterDialogHost } from './poster-dialog';
 import { PNG_TYPE, encodePoster } from './poster-format';
 import { readPosterTheme, renderPoster } from './poster-render';
@@ -16,7 +17,9 @@ export type CopyOutcome = 'copied' | 'shared' | 'cancelled';
 export interface PosterHostSources {
   pageDocument: Document;
   database: Database;
-  settings: Pick<Settings, 'commission'>;
+  settings: Valuation;
+  choices: PosterChoices;
+  saveChoices: PosterDialogHost['saveChoices'];
   fetchNickname: PosterDialogHost['fetchNickname'];
   nextFrame: (run: () => void) => void;
   isTouch?: boolean;
@@ -68,6 +71,15 @@ export async function copyImageBlob(blob: Blob, fileName = DEFAULT_COPY_FILE_NAM
   }
 }
 
+function canShareImages(): boolean {
+  if (typeof File !== 'function' || typeof navigator.canShare !== 'function') return false;
+  return navigator.canShare({ files: [new File([], DEFAULT_COPY_FILE_NAME, { type: PNG_TYPE })] });
+}
+
+async function shareImage(blob: Blob, fileName: string): Promise<void> {
+  if ((await shareImageFile(blob, fileName, blob.type || PNG_TYPE)) === null) throw new Error('sharing an image is not available');
+}
+
 function createCanvas(pageDocument: Document, width: number, height: number): HTMLCanvasElement {
   const canvas = pageDocument.createElement('canvas');
   canvas.width = width;
@@ -81,6 +93,8 @@ export function createPosterDialogHost(sources: PosterHostSources): PosterDialog
     pageDocument,
     database: sources.database,
     settings: sources.settings,
+    choices: sources.choices,
+    saveChoices: sources.saveChoices,
     fetchArt: (slugs, signal) => fetchPosterArt(slugs, undefined, signal),
     loadImage: (art) => loadArtImage(art, { fetchImage: (url) => fetch(url, IMAGE_FETCH_OPTIONS), createBitmap: (blob) => createImageBitmap(blob) }),
     fetchNickname: sources.fetchNickname,
@@ -94,6 +108,7 @@ export function createPosterDialogHost(sources: PosterHostSources): PosterDialog
     nextFrame: sources.nextFrame,
     download: (blob, fileName) => downloadBlob(pageDocument, blob, fileName),
     copyImage: copyImageBlob,
+    shareImage: sources.isTouch && canShareImages() ? shareImage : null,
     isTouch: sources.isTouch ?? false,
   };
 }

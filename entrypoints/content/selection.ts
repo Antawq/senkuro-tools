@@ -1,4 +1,5 @@
 import { findPosterAction, syncPosterButton, type PosterButtonHost } from '@/utils/poster/poster-button';
+import { DEFAULT_CHOICES, loadPosterChoices, savePosterChoices, type PosterChoices } from '@/utils/poster/poster-choices';
 import { closeStalePosterDialogs, openPosterDialog } from '@/utils/poster/poster-dialog';
 import { createPosterDialogHost } from '@/utils/poster/poster-host';
 import { fetchProfileUser } from '@/utils/profile/profile-cards';
@@ -12,10 +13,23 @@ const fetchNickname = async (slug: string, signal?: AbortSignal): Promise<string
 
 export function installSelection({ ctx, isTouch, nextFrame, schedule }: PageHost): PageFeature[] {
   let inputs: PageInputs | null = null;
+  let choices: PosterChoices = DEFAULT_CHOICES;
+  const saveChoices = (chosen: PosterChoices): void => {
+    choices = chosen;
+    void savePosterChoices(chosen);
+  };
+  void loadPosterChoices().then((stored) => {
+    choices = stored;
+  });
   const posterHost: PosterButtonHost = {
     readCards: () => selection.readCards(),
     openDialog: (cards, profileSlug) => {
-      if (inputs) openPosterDialog(cards, profileSlug, createPosterDialogHost({ pageDocument: document, ...inputs, fetchNickname, nextFrame, isTouch }));
+      if (inputs)
+        openPosterDialog(
+          cards,
+          profileSlug,
+          createPosterDialogHost({ pageDocument: document, ...inputs, choices, saveChoices, fetchNickname, nextFrame, isTouch })
+        );
     },
   };
   const selection = createSelection(document, { schedule, findPosterAction: () => findPosterAction(document, posterHost) });

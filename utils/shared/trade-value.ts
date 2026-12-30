@@ -189,6 +189,8 @@ export const hasR = ({ r }: Pick<SideValue, 'r'>): boolean => r.count > 0 || r.s
 
 export const formatAmount = (amount: number): string => String(+amount.toFixed(PRICE_DECIMALS));
 
+export const amountOf = (amount: number, unit: string, isComplete: boolean): string => `${formatAmount(amount)}${unit}${isComplete ? '' : UNKNOWN_MARK}`;
+
 interface RankMarks {
   shard?: boolean;
   unpriced?: boolean;

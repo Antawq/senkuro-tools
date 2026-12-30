@@ -1,15 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { PosterArt } from '../utils/poster/poster-art';
+import { DEFAULT_CHOICES } from '../utils/poster/poster-choices';
 import { copyImageBlob, createPosterDialogHost, downloadBlob, type PosterHostSources } from '../utils/poster/poster-host';
 import * as render from '../utils/poster/poster-render';
+import { DEFAULT_SETTINGS } from '../utils/shared/settings';
 
 const ART: PosterArt = { slug: 'alpha-s', rank: 'S', url: 'https://cdn.example/alpha-s.webp', width: 400, height: 600, isExplicit: false };
 
 const sourcesOf = (): PosterHostSources => ({
   pageDocument: document,
   database: {},
-  settings: { commission: true },
+  settings: { ...DEFAULT_SETTINGS, commission: true },
+  choices: DEFAULT_CHOICES,
+  saveChoices: () => undefined,
   fetchNickname: () => Promise.resolve(null),
   nextFrame: (run) => run(),
 });
@@ -132,6 +136,19 @@ describe('createPosterDialogHost', () => {
     const archive = await createPosterDialogHost(sourcesOf()).pack([{ name: 'one.png', blob: new Blob(['png'], { type: 'image/png' }) }]);
     expect(archive.type).toBe('application/zip');
     expect(archive.size).toBeGreaterThan(3);
+  });
+
+  it('offers to share on a touch device whose system takes images, and nowhere else', async () => {
+    const share = vi.fn(() => Promise.resolve());
+    vi.stubGlobal('navigator', { canShare: () => true, share });
+    expect(createPosterDialogHost(sourcesOf()).shareImage).toBeNull();
+    const { shareImage } = createPosterDialogHost({ ...sourcesOf(), isTouch: true });
+    await shareImage?.(new Blob(['png'], { type: 'image/png' }), 'poster.png');
+    expect(share).toHaveBeenCalledTimes(1);
+    vi.stubGlobal('navigator', { canShare: () => false, share });
+    expect(createPosterDialogHost({ ...sourcesOf(), isTouch: true }).shareImage).toBeNull();
+    vi.stubGlobal('navigator', {});
+    expect(createPosterDialogHost({ ...sourcesOf(), isTouch: true }).shareImage).toBeNull();
   });
 
   it('hands the sources it was given to the dialog unchanged', () => {

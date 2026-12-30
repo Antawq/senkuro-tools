@@ -1,10 +1,10 @@
 import { PRICE_DECIMALS, effectivePrice } from '../shared/cards';
 import type { Database } from '../shared/database';
-import type { Settings } from '../shared/settings';
-import { UNKNOWN_MARK } from '../shared/trade-value';
+import { amountOf, F_UNIT, valueSide, type Valuation } from '../shared/trade-value';
 import type { ArchiveEntry } from './poster-archive';
 import type { PosterArt } from './poster-art';
 import type { SelectedCard } from './poster-cards';
+import type { PosterChoices } from './poster-choices';
 import { extensionOf, type PosterFormat } from './poster-format';
 import type { CopyOutcome } from './poster-host';
 import { DIALOG_CLASS, POSTER_TEXT, archiveNameOf, createControls, fileNameOf, syncDialogControls, type DialogControls, type PageRef } from './poster-controls';
@@ -18,7 +18,9 @@ const NOTE_SEPARATOR = ' · ';
 export interface PosterDialogHost {
   pageDocument: Document;
   database: Database;
-  settings: Pick<Settings, 'commission'>;
+  settings: Valuation;
+  choices: PosterChoices;
+  saveChoices: (choices: PosterChoices) => void;
   fetchArt: (slugs: readonly string[], signal: AbortSignal) => Promise<Map<string, PosterArt>>;
   loadImage: (art: PosterArt) => Promise<ImageBitmap>;
   fetchNickname: (slug: string, signal: AbortSignal) => Promise<string | null>;
@@ -28,6 +30,7 @@ export interface PosterDialogHost {
   nextFrame: (run: () => void) => void;
   download: (blob: Blob, fileName: string) => void;
   copyImage: (blob: Blob, fileName: string) => Promise<CopyOutcome | void>;
+  shareImage: ((blob: Blob, fileName: string) => Promise<unknown>) | null;
   isTouch?: boolean;
 }
 
@@ -43,6 +46,7 @@ interface ContentSettings {
   shouldShowQuantity: boolean;
   shouldShowPrices: boolean;
   isCommissionEnabled: boolean;
+  isExplicitVeiled: boolean;
 }
 
 interface RenderedPage {
@@ -91,6 +95,7 @@ function setNote(session: PosterSession, kind: NoteKind, text: string | null): v
 function syncControls(session: PosterSession): void {
   syncDialogControls(session.controls, {
     hasBlob: session.blob !== null,
+    hasExplicitArt: [...session.arts.values()].some(({ isExplicit }) => isExplicit),
     isReady: session.isReady,
     isBusy: session.isBusy,
     pageIndex: session.pageIndex,
@@ -101,9 +106,15 @@ function syncControls(session: PosterSession): void {
 const pageRefOf = (session: PosterSession, index: number): PageRef | undefined =>
   session.pages.length > 1 ? { number: index + 1, count: session.pages.length } : undefined;
 
-function priceTextOf(slug: string, host: PosterDialogHost, isCommissionEnabled: boolean): string {
-  const entry = host.database[slug];
-  return entry ? effectivePrice(entry.price, isCommissionEnabled).toFixed(PRICE_DECIMALS) : UNKNOWN_MARK;
+function priceTextOf(slug: string, { database }: PosterDialogHost, isCommissionEnabled: boolean): string | null {
+  const entry = database[slug];
+  return entry ? `${effectivePrice(entry.price, isCommissionEnabled).toFixed(PRICE_DECIMALS)}${entry.rank}` : null;
+}
+
+function totalTextOf({ host, pages }: PosterSession, isCommissionEnabled: boolean): string {
+  const cards = pages.flat().map(({ slug, quantity, shard = false }) => ({ slug, quantity, shard }));
+  const { f, complete } = valueSide({ cards, hidden: 0 }, host.database, { ...host.settings, commission: isCommissionEnabled });
+  return `${POSTER_TEXT.total}${amountOf(f, F_UNIT, complete)}`;
 }
 
 function settingsOf(session: PosterSession): ContentSettings {
@@ -114,8 +125,19 @@ function settingsOf(session: PosterSession): ContentSettings {
     shouldShowQuantity: controls.quantity.checked,
     shouldShowPrices: controls.prices.checked,
     isCommissionEnabled: controls.commission.checked,
+    isExplicitVeiled: controls.veil.checked,
   };
 }
+
+const choicesOf = ({ controls }: PosterSession): PosterChoices => ({
+  heading: controls.heading.value,
+  hasNickname: controls.nickname.checked,
+  hasQuantity: controls.quantity.checked,
+  hasPrices: controls.prices.checked,
+  hasCommission: controls.commission.checked,
+  isExplicitVeiled: controls.veil.checked,
+  format: controls.format.selected(),
+});
 
 function contentOf(settings: ContentSettings, cards: readonly ShownCard[], session: PosterSession): PosterContent {
   return {
@@ -124,9 +146,11 @@ function contentOf(settings: ContentSettings, cards: readonly ShownCard[], sessi
       image: card.image,
       priceText: settings.shouldShowPrices ? priceTextOf(card.slug, session.host, settings.isCommissionEnabled) : null,
       rank: session.arts.get(card.slug)?.rank ?? session.host.database[card.slug]?.rank,
+      isVeiled: settings.isExplicitVeiled && session.arts.get(card.slug)?.isExplicit === true,
     })),
     heading: settings.heading,
     nickname: settings.nickname,
+    total: settings.shouldShowPrices ? totalTextOf(session, settings.isCommissionEnabled) : null,
     shouldShowQuantity: settings.shouldShowQuantity,
   };
 }
@@ -274,6 +298,15 @@ async function pressCopy(session: PosterSession): Promise<void> {
   }
 }
 
+async function pressShare(session: PosterSession): Promise<void> {
+  const { blob, host } = session;
+  if (!blob || !host.shareImage) return;
+  setNote(session, 'copy', null);
+  await host
+    .shareImage(blob, fileNameOf(session.profileSlug, pageRefOf(session, session.pageIndex)))
+    .catch(() => setNote(session, 'copy', POSTER_TEXT.shareFailed));
+}
+
 async function renderCards(session: PosterSession, cards: readonly ShownCard[], settings: ContentSettings): Promise<RenderedPage> {
   const blob = await session.host.render(contentOf(settings, cards, session));
   return { blob, missingImageCount: countMissingImages(cards) };
@@ -347,12 +380,17 @@ function teardown(session: PosterSession): void {
 
 function bindControls(session: PosterSession): void {
   const { controls } = session;
-  controls.heading.addEventListener('input', () => scheduleRender(session));
-  for (const toggle of [controls.quantity, controls.prices, controls.commission]) toggle.addEventListener('change', () => scheduleRender(session));
+  const redraw = (): void => {
+    session.host.saveChoices(choicesOf(session));
+    scheduleRender(session);
+  };
+  controls.heading.addEventListener('input', redraw);
+  for (const toggle of [controls.quantity, controls.prices, controls.commission, controls.veil]) toggle.addEventListener('change', redraw);
   controls.nickname.addEventListener('change', () => {
     if (controls.nickname.checked) requestNickname(session);
-    scheduleRender(session);
+    redraw();
   });
+  controls.share?.addEventListener('click', () => void pressShare(session));
   controls.download.addEventListener('click', () => void pressDownload(session));
   controls.copy.addEventListener('click', () => void pressCopy(session));
   controls.downloadAll?.addEventListener('click', () => void pressDownloadAll(session));
@@ -363,9 +401,16 @@ function bindControls(session: PosterSession): void {
 }
 
 function createSession(pages: readonly (readonly SelectedCard[])[], profileSlug: string, host: PosterDialogHost): PosterSession {
-  return {
+  const controls = createControls({
+    pageCount: pages.length,
+    choices: host.choices,
+    isCommissionEnabled: host.settings.commission,
+    canShare: host.shareImage !== null,
+    onFormatChange: () => host.saveChoices(choicesOf(session)),
+  });
+  const session: PosterSession = {
     host,
-    controls: createControls(pages.length, host.settings.commission),
+    controls,
     profileSlug,
     pages,
     pageIndex: 0,
@@ -384,6 +429,7 @@ function createSession(pages: readonly (readonly SelectedCard[])[], profileSlug:
     isFrameQueued: false,
     isClosed: false,
   };
+  return session;
 }
 
 export function closePosterDialogs(pageDocument: Document): void {

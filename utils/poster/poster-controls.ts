@@ -1,6 +1,7 @@
 import { SITE_ICON_BUTTON, SITE_SEGMENT, SITE_SEGMENT_CONTENT, SITE_SEGMENT_INNER, SITE_TAB, SITE_TAB_ACTIVE, element, writeAttribute } from '../shared/dom';
 import { closeIcon, doneIcon } from '../shared/svg';
-import { DEFAULT_POSTER_FORMAT, PNG_EXTENSION, POSTER_FORMATS, POSTER_FORMAT_LABELS, type PosterFormat } from './poster-format';
+import { HEADING_MAX_LENGTH, type PosterChoices } from './poster-choices';
+import { PNG_EXTENSION, POSTER_FORMATS, POSTER_FORMAT_LABELS, type PosterFormat } from './poster-format';
 import { createPager, syncPager, type PagerControls } from './poster-pager';
 
 export const POSTER_TEXT = {
@@ -12,6 +13,8 @@ export const POSTER_TEXT = {
   quantity: 'Количество',
   prices: 'Цены',
   commission: 'С комиссией',
+  veil: 'Скрыть 18+',
+  share: 'Поделиться',
   download: 'Скачать',
   format: 'Формат файла',
   downloadAll: 'Скачать все страницы (ZIP)',
@@ -22,6 +25,8 @@ export const POSTER_TEXT = {
   loading: 'Загружаю карты',
   copied: 'Скопировано',
   copyFailed: 'Не удалось скопировать',
+  shareFailed: 'Не удалось поделиться',
+  total: 'Всего: ',
   copyTouchHint: 'Зажмите картинку выше, чтобы скопировать',
   artFailed: 'Не удалось получить картинки карт',
   renderFailed: 'Не удалось собрать картинку',
@@ -39,7 +44,6 @@ const DOWNLOAD_BUTTON = 'button button--accent button--fluid button-size--lg';
 const COPY_BUTTON = 'button button--secondary button--fluid button-size--lg';
 const CLOSE_ICON_SIZE_PX = 20;
 const CHECK_ICON_SIZE_PX = 16;
-const HEADING_MAX_LENGTH = 60;
 const FILE_NAME_UNSAFE = /[^a-z0-9_-]+/gi;
 const FILE_NAME_EDGES = /^-+|-+$/g;
 const FILE_NAME_FALLBACK = 'poster';
@@ -57,9 +61,11 @@ export interface DialogControls {
   quantity: HTMLInputElement;
   prices: HTMLInputElement;
   commission: HTMLInputElement;
+  veil: HTMLInputElement;
   note: HTMLElement;
   download: HTMLButtonElement;
   copy: HTMLButtonElement;
+  share: HTMLButtonElement | null;
   downloadAll: HTMLButtonElement | null;
   format: FormatSwitch;
   pager: PagerControls | null;
@@ -73,6 +79,7 @@ export interface FormatSwitch {
 
 export interface ControlsState {
   hasBlob: boolean;
+  hasExplicitArt: boolean;
   isReady: boolean;
   isBusy: boolean;
   pageIndex: number;
@@ -116,9 +123,10 @@ function createToggle(name: string, caption: string, isChecked: boolean): { labe
   return { label, input };
 }
 
-function createHeadingField(): { label: HTMLLabelElement; input: HTMLInputElement } {
+function createHeadingField(text: string): { label: HTMLLabelElement; input: HTMLInputElement } {
   const input = element('input', `input-el ${DIALOG_CLASS}__heading`);
   input.type = 'text';
+  input.value = text;
   input.maxLength = HEADING_MAX_LENGTH;
   input.autocomplete = 'off';
   input.placeholder = POSTER_TEXT.headingPlaceholder;
@@ -154,11 +162,11 @@ function createPreview(image: HTMLImageElement, pager: PagerControls | null): HT
   return preview;
 }
 
-function createFormatSwitch(): FormatSwitch {
+function createFormatSwitch(chosen: PosterFormat, onChange: () => void): FormatSwitch {
   const root = element('div', `${DIALOG_CLASS}__formats ${SITE_SEGMENT}`);
   root.setAttribute('role', 'group');
   root.setAttribute('aria-label', POSTER_TEXT.format);
-  let current = DEFAULT_POSTER_FORMAT;
+  let current = chosen;
   const options = POSTER_FORMATS.map((format) => {
     const button = createButton(SITE_TAB, 'format');
     button.append(element('span', undefined, POSTER_FORMAT_LABELS[format]));
@@ -174,6 +182,7 @@ function createFormatSwitch(): FormatSwitch {
     button.addEventListener('click', () => {
       current = format;
       markSelected();
+      onChange();
     });
   }
   const content = element('div', SITE_SEGMENT_CONTENT);
@@ -185,27 +194,34 @@ function createFormatSwitch(): FormatSwitch {
   return { root, selected: () => current };
 }
 
-function createActionRows(download: HTMLButtonElement, copy: HTMLButtonElement, downloadAll: HTMLButtonElement | null): HTMLElement[] {
-  const mainRow = element('div', `${DIALOG_CLASS}__actions`);
-  mainRow.append(download, copy);
-  if (!downloadAll) return [mainRow];
-  const allRow = element('div', `${DIALOG_CLASS}__actions`);
-  allRow.append(downloadAll);
-  return [mainRow, allRow];
+function createActionRow(...buttons: HTMLButtonElement[]): HTMLElement {
+  const row = element('div', `${DIALOG_CLASS}__actions`);
+  row.append(...buttons);
+  return row;
 }
 
-export function createControls(pageCount: number, isCommissionEnabled = true): DialogControls {
+export interface ControlsOptions {
+  pageCount: number;
+  choices: PosterChoices;
+  isCommissionEnabled: boolean;
+  canShare: boolean;
+  onFormatChange: () => void;
+}
+
+export function createControls({ pageCount, choices, isCommissionEnabled, canShare, onFormatChange }: ControlsOptions): DialogControls {
   const dialog = element('dialog', DIALOG_CLASS);
   dialog.setAttribute('aria-label', POSTER_TEXT.title);
   const image = element('img', `${DIALOG_CLASS}__image`);
   image.alt = POSTER_TEXT.imageAlt;
   const isPaged = pageCount > 1;
   const pager = isPaged ? createPager(DIALOG_CLASS, { previous: POSTER_TEXT.previousPage, next: POSTER_TEXT.nextPage }) : null;
-  const heading = createHeadingField();
-  const nickname = createToggle('nickname', POSTER_TEXT.nickname, true);
-  const quantity = createToggle('quantity', POSTER_TEXT.quantity, true);
-  const prices = createToggle('prices', POSTER_TEXT.prices, false);
-  const commission = createToggle('commission', POSTER_TEXT.commission, isCommissionEnabled);
+  const heading = createHeadingField(choices.heading);
+  const nickname = createToggle('nickname', POSTER_TEXT.nickname, choices.hasNickname);
+  const quantity = createToggle('quantity', POSTER_TEXT.quantity, choices.hasQuantity);
+  const prices = createToggle('prices', POSTER_TEXT.prices, choices.hasPrices);
+  const commission = createToggle('commission', POSTER_TEXT.commission, choices.hasCommission ?? isCommissionEnabled);
+  const veil = createToggle('veil', POSTER_TEXT.veil, choices.isExplicitVeiled);
+  veil.label.hidden = true;
   commission.label.classList.add(`${DIALOG_CLASS}__toggle--sub`);
   commission.label.hidden = !prices.input.checked;
   prices.input.addEventListener('change', () => {
@@ -215,8 +231,9 @@ export function createControls(pageCount: number, isCommissionEnabled = true): D
   note.setAttribute('role', 'status');
   const download = createButton(DOWNLOAD_BUTTON, 'download', POSTER_TEXT.download);
   const copy = createButton(COPY_BUTTON, 'copy', POSTER_TEXT.copy);
+  const share = canShare ? createButton(COPY_BUTTON, 'share', POSTER_TEXT.share) : null;
   const downloadAll = isPaged ? createButton(COPY_BUTTON, 'download-all', POSTER_TEXT.downloadAll) : null;
-  const format = createFormatSwitch();
+  const format = createFormatSwitch(choices.format, onFormatChange);
   const form = element('form', `${DIALOG_CLASS}__controls`);
   form.addEventListener('submit', (event) => event.preventDefault());
   form.append(
@@ -225,9 +242,11 @@ export function createControls(pageCount: number, isCommissionEnabled = true): D
     quantity.label,
     prices.label,
     commission.label,
+    veil.label,
     note,
     format.root,
-    ...createActionRows(download, copy, downloadAll)
+    createActionRow(download, copy),
+    ...[share, downloadAll].flatMap((button) => (button ? [createActionRow(button)] : []))
   );
   const body = element('div', `${DIALOG_CLASS}__body`);
   body.append(createPreview(image, pager), form);
@@ -241,9 +260,11 @@ export function createControls(pageCount: number, isCommissionEnabled = true): D
     quantity: quantity.input,
     prices: prices.input,
     commission: commission.input,
+    veil: veil.input,
     note,
     download,
     copy,
+    share,
     downloadAll,
     format,
     pager,
@@ -252,8 +273,10 @@ export function createControls(pageCount: number, isCommissionEnabled = true): D
 }
 
 export function syncDialogControls(controls: DialogControls, state: ControlsState): void {
-  const { hasBlob, isReady, isBusy, pageIndex, pageCount } = state;
-  for (const button of [controls.download, controls.copy]) writeAttribute(button, 'aria-disabled', hasBlob ? null : 'true');
+  const { hasBlob, hasExplicitArt, isReady, isBusy, pageIndex, pageCount } = state;
+  for (const button of [controls.download, controls.copy, controls.share]) if (button) writeAttribute(button, 'aria-disabled', hasBlob ? null : 'true');
+  const veilLabel = controls.veil.closest('label');
+  if (veilLabel) veilLabel.hidden = !hasExplicitArt;
   if (controls.downloadAll) writeAttribute(controls.downloadAll, 'aria-disabled', isBusy || !isReady ? 'true' : null);
   if (controls.pager) {
     syncPager(controls.pager, {

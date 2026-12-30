@@ -168,6 +168,10 @@
   right: max(var(--senkutools-poster-close-inset), env(safe-area-inset-right));
 }
 
+.senkutools-poster__controls > [hidden] {
+  display: none;
+}
+
 @media (hover: hover) {
   .senkutools-poster__heading:hover {
     background: var(--bg-secondary);
