@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { parse } from '@0no-co/graphql.web';
+import { Kind, parse, print } from '@0no-co/graphql.web';
 
 import { CRAWL_OPERATION, crawlDocumentOf } from '../utils/inventory/price-document';
 import { USER_CARDS_PAGE_SIZE } from '../utils/shared/paging';
 
 const LIST = `
-  query fetchUserCards($after: String, $userId: ID!, $orderField: UserCardOrderField = CREATED_AT) {
-    userCards(first: 20, after: $after, userId: $userId, orderBy: { field: $orderField, direction: DESC }) {
+  query fetchUserCards($after: String, $userId: ID!, $orderField: UserCardOrderField = CREATED_AT, $orderDirection: OrderDirection = DESC, $rank: UserCardRankFilter) {
+    userCards(first: 20, after: $after, userId: $userId, orderBy: { field: $orderField, direction: $orderDirection }, rank: $rank) {
       edges { node { ...Row } }
       pageInfo { hasNextPage endCursor }
     }
@@ -26,11 +26,26 @@ describe('crawlDocumentOf', () => {
     expect(crawl?.text).toContain('totalCount');
   });
 
+  it('asks for the same list twice, the second time from the far end with a cursor of its own', () => {
+    const lists = parse(text(LIST)).definitions.flatMap((definition) =>
+      definition.kind === Kind.OPERATION_DEFINITION ? definition.selectionSet.selections.map((selection) => print(selection).replace(/\s+/g, ' ')) : []
+    );
+    expect(lists).toHaveLength(2);
+    expect(lists[0]).toMatch(
+      /^head: userCards\( ?first: 100,? after: \$after,? userId: \$userId,? orderBy: \{field: \$orderField, direction: \$orderDirection\},? rank: \$rank ?\)/
+    );
+    expect(lists[1]).toMatch(
+      /^tail: userCards\( ?first: 100,? after: \$tailAfter,? userId: \$userId,? orderBy: \{field: \$orderField, direction: \$tailDirection\},? rank: \$rank ?\)/
+    );
+    expect(text(LIST)).toContain('$tailAfter: String');
+    expect(text(LIST)).toContain('$tailDirection: OrderDirection!');
+  });
+
   it('keeps the variables, the ordering and the fragments of the site document', () => {
     const crawl = text(LIST);
     expect(crawl).toContain('$after: String');
     expect(crawl).toContain('$orderField: UserCardOrderField = CREATED_AT');
-    expect(crawl).toContain('orderBy: {field: $orderField, direction: DESC}');
+    expect(crawl).toContain('$rank: UserCardRankFilter');
     expect(crawl).toContain('fragment Row on UserCard');
   });
 
@@ -52,8 +67,10 @@ describe('crawlDocumentOf', () => {
   });
 
   it('does not add the type name twice when the site document already has it', () => {
-    const crawl = text(`query fetchUserCards { userCards(first: 5) { __typename edges { __typename node { id } } } }`);
-    expect(crawl.match(/__typename/g)).toHaveLength(3);
+    const crawl = text(
+      `query fetchUserCards($after: String, $orderDirection: OrderDirection) { userCards(first: 5, after: $after, orderBy: { direction: $orderDirection }) { __typename edges { __typename node { id } } } }`
+    );
+    expect(crawl.match(/__typename/g)).toHaveLength(6);
   });
 
   it('prints something the server can read back', () => {
@@ -67,5 +84,7 @@ describe('crawlDocumentOf', () => {
     expect(crawlDocumentOf(parse('query other { viewer { id } }'))).toBeNull();
     expect(crawlDocumentOf(parse('query fetchUserCards($first: Int) { userCards(first: $first) { edges { node { id } } } }'))).toBeNull();
     expect(crawlDocumentOf(parse('query fetchUserCards { userCards { edges { node { id } } } }'))).toBeNull();
+    expect(crawlDocumentOf(parse('query fetchUserCards($after: String) { userCards(first: 5, after: $after) { edges { node { id } } } }'))).toBeNull();
+    expect(crawlDocumentOf(parse('query fetchUserCards($by: Order) { userCards(first: 5, orderBy: $by) { edges { node { id } } } }'))).toBeNull();
   });
 });

@@ -1,5 +1,6 @@
 import { Kind, print, visit, type ASTNode, type DocumentNode, type FieldNode, type SelectionNode, type SelectionSetNode } from '@0no-co/graphql.web';
 import { USER_CARDS_PAGE_SIZE } from '../shared/paging';
+import { bothEndsOf, hasTwoEnds, TAIL_VARIABLES } from './tail-list';
 
 export const CRAWL_OPERATION = 'senkutoolsPriceRows';
 
@@ -44,6 +45,11 @@ const withCrawlPaging = (field: FieldNode): FieldNode => ({
   selectionSet: field.selectionSet && { ...field.selectionSet, selections: [...field.selectionSet.selections, plainField(TOTAL_FIELD)] },
 });
 
+const withBothEnds = (selectionSet: SelectionSetNode, listField: FieldNode): SelectionSetNode => ({
+  ...selectionSet,
+  selections: selectionSet.selections.flatMap((selection) => (selection === listField ? bothEndsOf(withCrawlPaging(listField)) : [selection])),
+});
+
 const withTypename = (selectionSet: SelectionSetNode): SelectionSetNode | undefined =>
   hasPlainField(selectionSet.selections, TYPENAME_FIELD)
     ? undefined
@@ -56,10 +62,16 @@ export function crawlDocumentOf(document: unknown): CrawlDocument | null {
   if (!isDocument(document)) return null;
   const listField = findListField(document);
   const pageSize = listField ? readPageSize(listField) : null;
-  if (!listField || !pageSize) return null;
+  if (!listField || !pageSize || !hasTwoEnds(listField)) return null;
   const crawl = visit(document, {
-    OperationDefinition: { enter: (node) => ({ ...node, name: { kind: Kind.NAME, value: CRAWL_OPERATION } }) },
-    Field: { enter: (node) => (node === listField ? withCrawlPaging(node) : undefined) },
+    OperationDefinition: {
+      enter: (node) => ({
+        ...node,
+        name: { kind: Kind.NAME, value: CRAWL_OPERATION },
+        variableDefinitions: [...(node.variableDefinitions ?? []), ...TAIL_VARIABLES],
+        selectionSet: withBothEnds(node.selectionSet, listField),
+      }),
+    },
     SelectionSet: { enter: (node, _key, parent) => (isRootSelection(parent) ? undefined : withTypename(node)) },
   });
   return { text: print(crawl), pageSize };

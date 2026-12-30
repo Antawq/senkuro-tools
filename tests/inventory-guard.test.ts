@@ -24,6 +24,7 @@ import {
   type ViewSort,
 } from '../utils/shared/price-signal';
 import { GUARD_ATTRIBUTE, GUARD_READY, refreshRequestSignal, refreshResultSignal, type RefreshResult } from '../utils/shared/refresh-signal';
+import { pageFrom } from './helpers/two-ended-list';
 
 const GRAPHQL = 'https://api.senkuro.me/graphql';
 
@@ -435,18 +436,12 @@ describe('installInventoryGuard', () => {
     const picker = splitPicker('USER:1', { modifier: { exclude: [] } });
     const crawlPages = (_body: string, parsed: ParsedRequest) => {
       if (parsed.operationName !== 'senkutoolsPriceRows') return pageReply([edgeOf('real')], 'srv-1');
-      const isFirst = parsed.variables.after === null;
-      const edges = isFirst ? [edgeOf('a'), edgeOf('b'), edgeOf('c')] : [edgeOf('d')];
-      return {
-        data: {
-          userCards: {
-            __typename: 'UserCardConnection',
-            totalCount: 4,
-            edges,
-            pageInfo: { __typename: 'PageInfo', hasNextPage: isFirst, endCursor: isFirst ? 'c3' : null },
-          },
-        },
+      const endOf = (after: unknown, end: 'head' | 'tail') => {
+        const page = pageFrom(['a', 'b', 'c', 'd'], after as string | null, end, 1);
+        const pageInfo = { __typename: 'PageInfo', hasNextPage: page.hasNextPage, endCursor: page.endCursor };
+        return { __typename: 'UserCardConnection', totalCount: page.totalCount, edges: page.rows.map((slug) => edgeOf(slug)), pageInfo };
       };
+      return { data: { head: endOf(parsed.variables.after, 'head'), tail: endOf(parsed.variables.tailAfter, 'tail') } };
     };
     const reversed = { viewId: 1, revision: 1, descending: [3, 2, 1, 0], ascending: [0, 1, 2, 3] };
 

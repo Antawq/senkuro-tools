@@ -1,7 +1,9 @@
 import { ApiError, execute, type Transport } from '../shared/graphql';
-import { delayForPage, USER_CARDS_MAX_PAGES } from '../shared/paging';
+import { createListWalk, type WalkPage } from '../shared/list-walk';
+import { WALK_MAX_ROUNDS } from '../shared/paging';
 import type { Variables } from './list-families';
 import { CRAWL_OPERATION } from './price-document';
+import { TAIL_CURSOR_VARIABLE, TAIL_DIRECTION_VARIABLE } from './tail-list';
 
 export const DEFAULT_CONNECTION_TYPE = 'UserCardConnection';
 export const DEFAULT_PAGE_INFO_TYPE = 'PageInfo';
@@ -52,8 +54,9 @@ interface Connection {
   pageInfo?: { __typename?: unknown; hasNextPage?: unknown; endCursor?: unknown } | null;
 }
 
-interface PageData {
-  userCards?: Connection | null;
+interface CrawlAnswer {
+  head?: Connection | null;
+  tail?: Connection | null;
 }
 
 export const slugOf = (row: Row): string | null => (typeof row.node.card?.slug === 'string' ? row.node.card.slug : null);
@@ -64,42 +67,34 @@ const keyOf = (row: Row): string | null => (typeof row.node.card?.id === 'string
 
 const typeNameOf = (candidate: unknown, fallback: string): string => (typeof candidate === 'string' && candidate !== '' ? candidate : fallback);
 
-function addNewRows(edges: NonNullable<Connection['edges']>, rows: Row[], seen: Set<string>): void {
-  for (const edge of edges) {
-    const row = edge?.node ? (edge as Row) : null;
-    const key = row ? keyOf(row) : null;
-    if (!row || key === null || seen.has(key)) continue;
-    seen.add(key);
-    rows.push(row);
-  }
-}
+const oppositeOf = (direction: unknown): 'ASC' | 'DESC' => (direction === 'ASC' ? 'DESC' : 'ASC');
 
-const totalOf = (connection: Connection): number | null => (typeof connection.totalCount === 'number' ? connection.totalCount : null);
-
-function nextCursorOf(connection: Connection): string | null {
-  const cursor = connection.pageInfo?.endCursor;
-  return connection.pageInfo?.hasNextPage === true && typeof cursor === 'string' ? cursor : null;
+function readPage(connection: Connection | null | undefined): WalkPage<Row> {
+  if (!connection || !Array.isArray(connection.edges)) throw new ApiError('decode');
+  const { endCursor, hasNextPage } = connection.pageInfo ?? {};
+  return {
+    rows: connection.edges.filter((edge): edge is Row => Boolean(edge?.node)),
+    endCursor: typeof endCursor === 'string' ? endCursor : null,
+    hasNextPage: hasNextPage === true,
+    totalCount: typeof connection.totalCount === 'number' ? connection.totalCount : null,
+  };
 }
 
 export async function crawlList({ text, variables, transport, signal, onProgress }: CrawlRequest): Promise<CrawledList> {
-  const rows: Row[] = [];
-  const seen = new Set<string>();
-  let after: string | null = null;
-  let connectionType = DEFAULT_CONNECTION_TYPE;
-  let pageInfoType = DEFAULT_PAGE_INFO_TYPE;
-  for (let page = 0; page < USER_CARDS_MAX_PAGES; page++) {
-    const answer: PageData = await execute<PageData>(null, text, CRAWL_OPERATION, { ...variables, after }, transport, signal);
-    const connection = answer.userCards;
-    if (!connection || !Array.isArray(connection.edges)) throw new ApiError('decode');
-    connectionType = typeNameOf(connection.__typename, connectionType);
-    pageInfoType = typeNameOf(connection.pageInfo?.__typename, pageInfoType);
-    addNewRows(connection.edges, rows, seen);
-    onProgress?.(rows.length, totalOf(connection));
-    const cursor = nextCursorOf(connection);
-    if (cursor === null) return { rows, connectionType, pageInfoType };
-    after = cursor;
-    const delay = delayForPage(page);
-    if (delay > 0) await transport.sleep(delay);
+  const walk = createListWalk(keyOf);
+  const tailDirection = oppositeOf(variables.orderDirection);
+  for (let round = 0; round < WALK_MAX_ROUNDS; round++) {
+    const cursors = walk.cursors();
+    const ends = { after: cursors.head, [TAIL_CURSOR_VARIABLE]: cursors.tail, [TAIL_DIRECTION_VARIABLE]: tailDirection };
+    const { head, tail } = await execute<CrawlAnswer>(null, text, CRAWL_OPERATION, { ...variables, ...ends }, transport, signal);
+    walk.take(readPage(head), readPage(tail));
+    onProgress?.(walk.loadedCount(), walk.totalCount());
+    if (!walk.isDone()) continue;
+    return {
+      rows: walk.rows(),
+      connectionType: typeNameOf(head?.__typename, DEFAULT_CONNECTION_TYPE),
+      pageInfoType: typeNameOf(head?.pageInfo?.__typename, DEFAULT_PAGE_INFO_TYPE),
+    };
   }
   throw new ApiError('limit');
 }
