@@ -43,6 +43,8 @@ const draw = (initial: Partial<ModalSearchView> = {}) => {
       syncSearchControl(toolbar(), view, host);
     },
     retry,
+    enter: vi.fn(),
+    leave: vi.fn(),
   };
   syncSearchControl(toolbar(), view, host);
   return { queries, toggles, retry, view: () => view };
@@ -189,7 +191,7 @@ describe('the search control', () => {
     draw({ query: 'ведьм', isOpen: true });
     const observer = new MutationObserver(() => undefined);
     observer.observe(document.body, { childList: true, subtree: true, characterData: true });
-    const host: ModalSearchHost = { change: vi.fn(), toggle: vi.fn(), retry: vi.fn() };
+    const host: ModalSearchHost = { change: vi.fn(), toggle: vi.fn(), retry: vi.fn(), enter: vi.fn(), leave: vi.fn() };
     syncSearchControl(toolbar(), { query: 'ведьм', isOpen: true, hasFailed: false }, host);
     syncSearchControl(toolbar(), { query: 'ведьм', isOpen: true, hasFailed: false }, host);
     expect(document.querySelectorAll('.senkutools-modal-search')).toHaveLength(1);

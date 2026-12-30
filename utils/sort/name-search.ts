@@ -3,6 +3,7 @@ import type { Database } from '../shared/database';
 import { writeAttribute } from '../shared/dom';
 
 const SEARCH_ATTRIBUTE = 'data-senkutools-search';
+const ENTERED_ATTRIBUTE = 'data-senkutools-search-entered';
 const WORD_SEPARATOR = ' ';
 
 export type NameFilter = (slug: string | null, siteNames: string | null) => boolean;
@@ -12,6 +13,10 @@ export const searchKeyOf = (query: string): string | null => searchWordsOf(query
 export const readSearch = (toolbar: Element): string | null => toolbar.getAttribute(SEARCH_ATTRIBUTE);
 
 export const writeSearch = (toolbar: Element, searchKey: string | null): void => writeAttribute(toolbar, SEARCH_ATTRIBUTE, searchKey);
+
+export const isSearchEntered = (toolbar: Element): boolean => toolbar.hasAttribute(ENTERED_ATTRIBUTE);
+
+export const writeSearchEntered = (toolbar: Element, isEntered: boolean): void => writeAttribute(toolbar, ENTERED_ATTRIBUTE, isEntered ? '' : null);
 
 function searchTextOf(slug: string | null, siteNames: string | null, database: Database): string {
   const entry = slug === null ? undefined : database[slug];

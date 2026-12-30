@@ -48,6 +48,7 @@ import { LIST_SCOPES } from '@/utils/shared/list-scope';
 import { addedCards, createRenderLoop } from '@/utils/shared/render-loop';
 import { priceOrderSignal, priceRowsSignal, priceStateSignal, priceViewSignal } from '@/utils/shared/price-signal';
 import { isGuardReady, requestInventoryRefresh } from '@/utils/shared/refresh-signal';
+import type { ListSearch } from '@/utils/shared/search-field';
 import { loadSettings, watchSettings } from '@/utils/shared/settings';
 import { closeToolbarPanels } from '@/utils/shared/toolbar-panel';
 import { TOOLBAR } from '@/utils/shared/trade-modal';
@@ -122,7 +123,7 @@ export default defineContentScript({
           },
         },
         { name: 'poster', render: () => syncPosterButton(document, posterButtonHost) },
-        { name: 'inventorySearch', render: () => syncInventorySearch(document, searchList) },
+        { name: 'inventorySearch', render: () => syncInventorySearch(document, listSearch) },
         { name: 'catalogReset', render: () => syncCatalogReset(document) },
         { name: 'cardCatalogSearch', render: (db) => syncCardCatalogSearch(document, db, cardSearchHost) },
       ],
@@ -151,14 +152,18 @@ export default defineContentScript({
         },
       })
     );
-    const searchList = (toolbar: Element, query: string) => priceSorts.forEach((priceSort) => priceSort.applySearch(toolbar, query));
+    const listSearch: ListSearch = {
+      search: (toolbar, query) => priceSorts.forEach((priceSort) => priceSort.applySearch(toolbar, query)),
+      enter: (toolbar) => priceSorts.forEach((priceSort) => priceSort.enterSearch(toolbar)),
+      leave: (toolbar) => priceSorts.forEach((priceSort) => priceSort.leaveSearch(toolbar)),
+    };
     const shardSwitches = createShardSwitchWatcher({
       nextFrame,
       onSelect: (modal, shardView) => rememberOnToolbar(modal.querySelector(TOOLBAR), { shardView }),
     });
     const modalFilters = createModalFiltersWatcher({
       nextFrame,
-      search: searchList,
+      listSearch,
       onLockChange: (toolbar, lock) => rememberOnToolbar(toolbar, { lock }),
     });
     const memoryRestore = createMemoryRestore(document, filterMemory, {

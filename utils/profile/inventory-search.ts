@@ -74,12 +74,12 @@ function removeControl(state: SearchState): void {
   Object.assign(state, createState());
 }
 
-function show(state: SearchState, field: SearchField, toolbar: Element, search: ListSearch): void {
+function show(state: SearchState, field: SearchField, toolbar: Element, { search }: ListSearch): void {
   showSearchField(field, state);
   search(toolbar, state.hasFailed ? '' : state.query);
 }
 
-function syncPlace(place: SearchPlace, state: SearchState, pageDocument: Document, search: ListSearch): void {
+function syncPlace(place: SearchPlace, state: SearchState, pageDocument: Document, listSearch: ListSearch): void {
   const key = place.keyOf(pageDocument);
   const toolbar = pageDocument.querySelector(place.toolbar);
   if (!key || !toolbar || !canFilterLists(pageDocument)) return removeControl(state);
@@ -88,17 +88,23 @@ function syncPlace(place: SearchPlace, state: SearchState, pageDocument: Documen
   state.toolbar = toolbar;
   const ask = (patch: Partial<SearchState>) => {
     Object.assign(state, patch, { hasFailed: false });
-    show(state, control.field, toolbar, search);
+    show(state, control.field, toolbar, listSearch);
   };
-  const control = controls.place(toolbar, () => createControl({ change: (query) => ask({ query }), retry: () => ask({}) }), place.laterControls);
+  const host: SearchFieldHost = {
+    change: (query) => ask({ query }),
+    retry: () => ask({}),
+    enter: () => listSearch.enter(toolbar),
+    leave: () => listSearch.leave(toolbar),
+  };
+  const control = controls.place(toolbar, () => createControl(host), place.laterControls);
   for (const duplicate of toolbar.querySelectorAll<HTMLElement>(`:scope > .${SEARCH_CLASS}`)) {
     if (duplicate !== control.wrapper) duplicate.remove();
   }
-  show(state, control.field, toolbar, search);
+  show(state, control.field, toolbar, listSearch);
 }
 
-export function syncInventorySearch(pageDocument: Document, search: ListSearch): void {
-  for (const [place, state] of searchStates) syncPlace(place, state, pageDocument, search);
+export function syncInventorySearch(pageDocument: Document, listSearch: ListSearch): void {
+  for (const [place, state] of searchStates) syncPlace(place, state, pageDocument, listSearch);
 }
 
 export function failInventorySearch(toolbar: Element): void {

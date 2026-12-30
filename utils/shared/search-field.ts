@@ -17,7 +17,11 @@ export const SEARCH_TEXT = {
   retry: 'Повторить',
 } as const;
 
-export type ListSearch = (toolbar: Element, query: string) => void;
+export interface ListSearch {
+  search: (toolbar: Element, query: string) => void;
+  enter: (toolbar: Element) => void;
+  leave: (toolbar: Element) => void;
+}
 
 export interface SearchFieldView {
   query: string;
@@ -27,6 +31,8 @@ export interface SearchFieldView {
 export interface SearchFieldHost {
   change: (query: string) => void;
   retry: () => void;
+  enter: () => void;
+  leave: () => void;
 }
 
 export interface SearchField {
@@ -63,6 +69,8 @@ export function createSearchField(leading: HTMLElement, host: SearchFieldHost): 
   const clear = createIconButton(CLEAR_CLASS, SEARCH_TEXT.clear, closeIcon(ICON_SIZE_PX));
   retry.type = 'button';
   input.addEventListener('input', () => host.change(input.value));
+  input.addEventListener('focus', () => host.enter());
+  input.addEventListener('blur', () => host.leave());
   retry.addEventListener('click', () => host.retry());
   clear.addEventListener('click', () => {
     host.change('');

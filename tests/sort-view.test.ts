@@ -1143,6 +1143,66 @@ describe('a character search', () => {
     expect(filters()?.hasAttribute('data-senkutools-search-state')).toBe(false);
   });
 
+  const entering = () => {
+    render();
+    const harness = setup();
+    harness.sort.sync(people, settings);
+    harness.sort.enterSearch(filters() as Element);
+    harness.sort.sync(people, settings);
+    return harness;
+  };
+
+  it('starts reading the list when the field is entered, and changes nothing on the page yet', () => {
+    const { sort, views, sorts, orders, rows } = entering();
+    expect([views, sorts]).toEqual([[true], ['site']]);
+    expect(grid()?.hasAttribute('data-senkutools-sort-state')).toBe(false);
+    expect(filters()?.hasAttribute('data-senkutools-search-state')).toBe(false);
+    rows(1, slugs, 'grid', names);
+    sort.sync(people, settings);
+    expect(orders).toEqual([]);
+  });
+
+  it('answers the first letters at once from the list it has read meanwhile', () => {
+    const { sort, views, orders, rows } = entering();
+    rows(1, slugs, 'grid', names);
+    sort.applySearch(filters() as Element, 'саске');
+    sort.sync(people, settings);
+    expect(orders).toEqual([{ viewId: 1, revision: 1, descending: [2], ascending: [2] }]);
+    expect(views).toEqual([true]);
+  });
+
+  it('gives every card back when the text is cleared in the field, and ends the view when the field is left', () => {
+    const { sort, views, orders, rows, state } = entering();
+    rows(1, slugs, 'grid', names);
+    sort.applySearch(filters() as Element, 'саске');
+    sort.sync(people, settings);
+    state('ready', 4, 4);
+    sort.applySearch(filters() as Element, '');
+    sort.sync(people, settings);
+    expect(orders.at(-1)).toEqual({ viewId: 1, revision: 2, descending: [0, 1, 2, 3], ascending: [0, 1, 2, 3] });
+    expect(views).toEqual([true]);
+    sort.leaveSearch(filters() as Element);
+    expect(views).toEqual([true, false]);
+  });
+
+  it('keeps the view when the field is left with a text in it', () => {
+    const { sort, views } = entering();
+    sort.applySearch(filters() as Element, 'саске');
+    sort.leaveSearch(filters() as Element);
+    sort.sync(people, settings);
+    expect(views).toEqual([true]);
+  });
+
+  it('does not call it a failed search when the list could not be read before anything was typed', () => {
+    render();
+    const harness = setup();
+    harness.host.searchFailed = vi.fn();
+    harness.sort.enterSearch(filters() as Element);
+    harness.state('failed');
+    expect(harness.host.searchFailed).not.toHaveBeenCalled();
+    expect(harness.views).toEqual([true, false]);
+  });
+
   it('gives the whole list back and says so when the page cannot run the view', () => {
     const { sort, views, state, searchFailed } = searching('саске');
     state('failed');

@@ -46,7 +46,9 @@ const openPage = (path: string, html = CARDS_BODY_HTML) => {
 };
 
 const search = vi.fn<(toolbar: Element, query: string) => void>();
-const sync = () => syncInventorySearch(document, search);
+const enter = vi.fn<(toolbar: Element) => void>();
+const leave = vi.fn<(toolbar: Element) => void>();
+const sync = () => syncInventorySearch(document, { search, enter, leave });
 const control = () => document.querySelector<HTMLElement>(`.${SEARCH_CLASS}`);
 const input = () => document.querySelector<HTMLInputElement>(`.${SEARCH_CLASS}__input`) as HTMLInputElement;
 const clear = () => document.querySelector<HTMLButtonElement>(`.${SEARCH_CLASS}__clear`) as HTMLButtonElement;
@@ -99,6 +101,14 @@ describe('the search of the cards page', () => {
     expect(input().value).toBe('');
     expect(clear().hidden).toBe(true);
     expect(document.activeElement).toBe(input());
+  });
+
+  it('tells the list when the field is entered and left', () => {
+    sync();
+    input().focus();
+    expect(enter).toHaveBeenLastCalledWith(gridToolbar());
+    input().blur();
+    expect(leave).toHaveBeenLastCalledWith(gridToolbar());
   });
 
   it('is cleared by Escape, and an empty field lets Escape through', () => {

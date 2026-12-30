@@ -54,7 +54,8 @@ const windowHtml = (step: keyof typeof STEPS = 'partner', rows: RowSpec[] = ROWS
   </div>`;
 
 const search = vi.fn<(toolbar: Element, query: string) => void>();
-const sync = () => syncModalFilters(document, { search });
+const listSearch = { search, enter: vi.fn<(toolbar: Element) => void>(), leave: vi.fn<(toolbar: Element) => void>() };
+const sync = () => syncModalFilters(document, { listSearch });
 
 const show = (step: keyof typeof STEPS = 'partner', rows: RowSpec[] = ROWS, hasSentinel = false) => {
   document.body.innerHTML = windowHtml(step, rows, hasSentinel);
@@ -226,6 +227,14 @@ describe('the search on a user cards step', () => {
     expect(document.activeElement).toBe(searchTrigger());
   });
 
+  it('tells the list when the field is entered and left', () => {
+    show('own');
+    searchTrigger()?.click();
+    expect(listSearch.enter).toHaveBeenLastCalledWith(toolbar());
+    searchInput()?.blur();
+    expect(listSearch.leave).toHaveBeenLastCalledWith(toolbar());
+  });
+
   it('asks again for the text it holds when the site draws the toolbar anew', () => {
     show('own');
     type('Ёлка');
@@ -246,7 +255,7 @@ describe('the search on a user cards step', () => {
 
   it('offers to try again after a failure, and does not ask by itself until then', () => {
     document.body.innerHTML = windowHtml('own');
-    const watcher = createModalFiltersWatcher({ nextFrame: (run) => run(), search });
+    const watcher = createModalFiltersWatcher({ nextFrame: (run) => run(), listSearch });
     watcher.sync();
     type('Ёлка');
     watcher.failSearch(toolbar());
@@ -391,7 +400,7 @@ describe('the watcher', () => {
 
   it('syncs once per frame however many relevant mutations came', () => {
     document.body.innerHTML = windowHtml('own');
-    const watcher = createModalFiltersWatcher({ nextFrame, search });
+    const watcher = createModalFiltersWatcher({ nextFrame, listSearch });
     watcher.watch([record(results(), [document.createElement('div')]), record(results(), [document.createElement('div')])]);
     expect(frames).toHaveLength(1);
     frames[0]?.();
@@ -533,7 +542,7 @@ describe('every toolbar sync together', () => {
     const chosen: LockView[] = [];
     const watcher = createModalFiltersWatcher({
       nextFrame: (run) => run(),
-      search,
+      listSearch,
       onLockChange: (_, lock) => void chosen.push(lock),
     });
     document.body.innerHTML = windowHtml('partner');

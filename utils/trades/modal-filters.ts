@@ -26,7 +26,7 @@ interface ModalFilters {
 export type LockSelect = (toolbar: Element, lock: LockView) => void;
 
 export interface ModalFiltersHost {
-  search: ListSearch;
+  listSearch: ListSearch;
   onLockChange?: LockSelect;
 }
 
@@ -88,7 +88,7 @@ function syncLock(modal: Element, toolbar: Element, { onLockChange }: ModalFilte
   });
 }
 
-function syncSearch(modal: Element, toolbar: Element, { search }: ModalFiltersHost, resync: () => void): void {
+function syncSearch(modal: Element, toolbar: Element, { listSearch }: ModalFiltersHost, resync: () => void): void {
   if (!isUserCardsStep(modal) || !canFilterLists(toolbar.ownerDocument)) return removeSearchControl(toolbar);
   const update = (patch: Partial<ModalFilters>) => {
     changeFilters(modal, patch);
@@ -99,9 +99,11 @@ function syncSearch(modal: Element, toolbar: Element, { search }: ModalFiltersHo
     change: (nextQuery: string) => update({ query: nextQuery, hasSearchFailed: false }),
     toggle: (isOpen: boolean) => update({ isSearchOpen: isOpen }),
     retry: () => update({ hasSearchFailed: false }),
+    enter: () => listSearch.enter(toolbar),
+    leave: () => listSearch.leave(toolbar),
   };
   syncSearchControl(toolbar, { query, isOpen: isSearchOpen, hasFailed: hasSearchFailed }, searchHost);
-  search(toolbar, hasSearchFailed ? '' : query);
+  listSearch.search(toolbar, hasSearchFailed ? '' : query);
 }
 
 export function syncModalFilters(pageDocument: Document, host: ModalFiltersHost): void {

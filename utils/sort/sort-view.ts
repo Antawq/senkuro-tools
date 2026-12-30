@@ -6,7 +6,7 @@ import type { ListScope } from '../shared/list-scope';
 import { retriggerPaging } from '../shared/paging-sentinel';
 import { priceRowsSignal, priceStateSignal, type PriceOrder, type PriceRows, type ViewSort } from '../shared/price-signal';
 import type { Settings } from '../shared/settings';
-import { createNameFilter, readSearch, searchKeyOf, writeSearch } from './name-search';
+import { createNameFilter, isSearchEntered, readSearch, searchKeyOf, writeSearch, writeSearchEntered } from './name-search';
 import { createPriceLookup, listOrders } from './price-order';
 import { rangeKeyOf, readRange, writeRange, type PriceRange } from './price-range';
 import { RANGE_TEXT, rangeLabelOf, removeRangeControl, syncRangeControl } from './range-control';
@@ -46,6 +46,8 @@ export interface PriceSort {
   applyPriceSort: (toolbar: Element) => void;
   applyRange: (toolbar: Element, range: PriceRange | null) => void;
   applySearch: (toolbar: Element, query: string) => void;
+  enterSearch: (toolbar: Element) => void;
+  leaveSearch: (toolbar: Element) => void;
   handleClick: (event: Event) => void;
   handleState: (event: Event) => void;
   handleRows: (event: Event) => void;
@@ -65,11 +67,14 @@ const percentOf = (loaded: number, total: number | null): number | null => (tota
 
 const isFiltered = (toolbar: Element): boolean => readRange(toolbar) !== null || readSearch(toolbar) !== null;
 
-const isActive = (toolbar: Element): boolean => isPriceMode(toolbar) || isFiltered(toolbar);
+const isWanted = (toolbar: Element): boolean => isPriceMode(toolbar) || isFiltered(toolbar);
+
+const isActive = (toolbar: Element): boolean => isWanted(toolbar) || isSearchEntered(toolbar);
 
 function clearFilters(toolbar: Element): void {
   writeRange(toolbar, null);
   writeSearch(toolbar, null);
+  writeSearchEntered(toolbar, false);
 }
 
 const sortOf = (toolbar: Element): ViewSort => (isPriceMode(toolbar) ? 'price' : 'site');
@@ -188,7 +193,7 @@ function showPlace(state: SortState, place: SortPlace, current: PriceInputs): vo
     orderCards(cardsOf(results), current.database, current.commission, toolbar.querySelector(DIRECTION_ASCENDING) === null);
     return;
   }
-  markState(results, state.phase === 'loading' ? 'loading' : null);
+  markState(results, state.phase === 'loading' && isWanted(toolbar) ? 'loading' : null);
   clearOrder(cardsOf(results));
   showLabel(state, toolbar);
 }
@@ -244,9 +249,12 @@ const applyRange = (state: SortState, toolbar: Element, range: PriceRange | null
 const applySearch = (state: SortState, toolbar: Element, query: string): void =>
   applyFilter(state, toolbar, readSearch(toolbar) === searchKeyOf(query), () => writeSearch(toolbar, searchKeyOf(query)));
 
+const setSearchEntered = (state: SortState, toolbar: Element, isEntered: boolean): void =>
+  applyFilter(state, toolbar, isSearchEntered(toolbar) === isEntered, () => writeSearchEntered(toolbar, isEntered));
+
 const needsNewOrder = (state: SortState, current: PriceInputs, place: SortPlace): boolean => {
   const sent = state.sentWith;
-  if (state.rows === null || !isViewRunning(state)) return false;
+  if (state.rows === null || !isViewRunning(state) || (sent === null && !isWanted(place.toolbar))) return false;
   if (sent?.database !== current.database || sent.commission !== current.commission) return true;
   return sent.sort !== state.sort || sent.rangeKey !== rangeKeyOf(readRange(place.toolbar)) || sent.searchKey !== readSearch(place.toolbar);
 };
@@ -352,7 +360,7 @@ function handleViewRows(state: SortState, event: Event): void {
   state.rows = { viewId: scopedRows.viewId, slugs: scopedRows.slugs, names: scopedRows.names };
   state.revision = 0;
   state.sentWith = null;
-  if (state.inputs) sendOrder(state, state.inputs);
+  if (state.inputs && state.place && isWanted(state.place.toolbar)) sendOrder(state, state.inputs);
 }
 
 export function createPriceSort(pageDocument: Document, scope: ListScope, host: SortHost): PriceSort {
@@ -376,6 +384,8 @@ export function createPriceSort(pageDocument: Document, scope: ListScope, host: 
     applyPriceSort: (toolbar) => applyPriceSort(state, toolbar),
     applyRange: (toolbar, range) => applyRange(state, toolbar, range),
     applySearch: (toolbar, query) => applySearch(state, toolbar, query),
+    enterSearch: (toolbar) => setSearchEntered(state, toolbar, true),
+    leaveSearch: (toolbar) => setSearchEntered(state, toolbar, false),
     handleClick: (event) => handleSortClick(state, event),
     handleState: (event) => handleViewState(state, event),
     handleRows: (event) => handleViewRows(state, event),
