@@ -36,9 +36,3 @@ export function syncCatalogReset(pageDocument: Document): void {
     if (!childWithClass(host, RESET_CLASS)) host.append(createResetButton(pageDocument));
   }
 }
-
-export function isCatalogResetStale(pageDocument: Document): boolean {
-  const shown = pageDocument.querySelectorAll(`.${RESET_CLASS}`).length;
-  if (!isFiltered(pageDocument)) return shown > 0;
-  return hostsOf(pageDocument).some((host) => !childWithClass(host, RESET_CLASS));
-}

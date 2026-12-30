@@ -1,5 +1,5 @@
 import { CARD_LINK, CARD_ROW_CLASS, slugFromHref } from '../shared/cards';
-import { decodeSafely } from '../shared/uri';
+import { CARD_GRID } from '../shared/site-places';
 
 export interface SelectedCard {
   slug: string;
@@ -7,13 +7,11 @@ export interface SelectedCard {
   shard?: boolean;
 }
 
-export const SELECTED_ROW_SELECTOR = `.user-cards-grid > .${CARD_ROW_CLASS}.user-card--selected`;
+export const SELECTED_ROW_SELECTOR = `${CARD_GRID} > .${CARD_ROW_CLASS}.user-card--selected`;
 
 const SHARD_ROW_CLASS = `${CARD_ROW_CLASS}--shard`;
 const QUANTITY_TAG = `.${CARD_ROW_CLASS}__status .tag`;
 const MORE_OPTIONS_BUTTON = 'button[aria-label="more options"]';
-const PROFILE_PATH = /^\/users\/([^/?#]+)/;
-const RESERVED_PATHS = ['settings', 'notifications', 'card-trades'];
 
 const quantityOf = (row: Element): number => {
   const count = Number.parseInt(String(row.querySelector(QUANTITY_TAG)?.textContent), 10);
@@ -37,10 +35,3 @@ export function readSelectedCards(pageDocument: Document): SelectedCard[] {
 export const countSelectedRows = (pageDocument: Document): number => pageDocument.querySelectorAll(SELECTED_ROW_SELECTOR).length;
 
 export const canSelectCards = (toolbar: Element): boolean => toolbar.querySelector(MORE_OPTIONS_BUTTON) !== null;
-
-export function profileSlugOf(pathname: string): string | null {
-  const encodedSlug = PROFILE_PATH.exec(pathname)?.[1];
-  if (encodedSlug === undefined) return null;
-  const slug = decodeSafely(encodedSlug).trim();
-  return slug && !RESERVED_PATHS.includes(slug) ? slug : null;
-}

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { canSelectCards, countSelectedRows, profileSlugOf, readSelectedCards } from '../utils/poster/poster-cards';
+import { canSelectCards, countSelectedRows, readSelectedCards } from '../utils/poster/poster-cards';
 
 type FrontArt = 'image' | 'video' | 'frame' | 'missing';
 
@@ -150,23 +150,5 @@ describe('canSelectCards', () => {
   it('is false for a toolbar without it, as on another user page', () => {
     document.body.innerHTML = '<div class="user-card__filters"><button aria-label="sort"></button></div>';
     expect(canSelectCards(document.querySelector('.user-card__filters') as Element)).toBe(false);
-  });
-});
-
-describe('profileSlugOf', () => {
-  it('reads the profile slug of a user page and of its cards page', () => {
-    expect(profileSlugOf('/users/sena/cards')).toBe('sena');
-    expect(profileSlugOf('/users/@249415776103056920')).toBe('@249415776103056920');
-  });
-
-  it('decodes an encoded slug', () => {
-    expect(profileSlugOf('/users/%D0%BF/cards')).toBe('п');
-  });
-
-  it('is null for the reserved user paths and for pages outside the profiles', () => {
-    expect(profileSlugOf('/users/settings')).toBeNull();
-    expect(profileSlugOf('/users/notifications')).toBeNull();
-    expect(profileSlugOf('/users/card-trades')).toBeNull();
-    expect(profileSlugOf('/cards/x')).toBeNull();
   });
 });

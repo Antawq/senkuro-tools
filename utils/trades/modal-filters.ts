@@ -1,20 +1,15 @@
-import { BADGE_OWN_NODES } from '../shared/badge-nodes';
 import { CARD_ROW_CLASS } from '../shared/cards';
 import { childWithClass, element, writeAttribute } from '../shared/dom';
 import { canFilterLists } from '../shared/list-filters';
-import { FILTER_EMPTY_CLASS, MODAL_FILTER_NODES } from '../shared/modal-filter-nodes';
+import { FILTER_EMPTY_CLASS } from '../shared/modal-filter-nodes';
 import { isListComplete, retriggerPaging } from '../shared/paging-sentinel';
-import { PRICE_FILTER_NODES } from '../shared/price-filter-nodes';
 import type { ListSearch } from '../shared/search-field';
 import { MODAL, PICKER, RESULTS_CLASS, TOOLBAR, isPartnerStep, isUserCardsStep } from '../shared/trade-modal';
 import { EMPTY_LOCK_TEXTS, isHiddenByLock, removeLockControl, syncLockControl, type LockView } from './lock-filter';
-import { MODAL_REFRESH_CLASS } from './modal-refresh';
 import { removeSearchControl, syncSearchControl } from './modal-search';
-import { createFrameWatcher, createMutationFilter } from './mutation-watcher';
 import { isShardHidden, SHARD_NOTE_CLASS } from './shard-switch';
 
 const FILTERED_ATTRIBUTE = 'data-senkutools-filtered';
-const OWN_NODES = `${MODAL_FILTER_NODES}, .${MODAL_REFRESH_CLASS}, ${PRICE_FILTER_NODES}, ${BADGE_OWN_NODES}`;
 
 interface ModalFilters {
   lock: LockView;
@@ -28,10 +23,6 @@ export type LockSelect = (toolbar: Element, lock: LockView) => void;
 export interface ModalFiltersHost {
   listSearch: ListSearch;
   onLockChange?: LockSelect;
-}
-
-export interface ModalFiltersWatcherHost extends ModalFiltersHost {
-  nextFrame: (run: () => void) => void;
 }
 
 const NO_FILTERS: ModalFilters = { lock: 'all', query: '', isSearchOpen: false, hasSearchFailed: false };
@@ -126,11 +117,8 @@ function changeWindow(toolbar: Element, patch: Partial<ModalFilters>, host: Moda
   syncModalFilters(toolbar.ownerDocument, host);
 }
 
-export const isFilterMutation = createMutationFilter(MODAL, OWN_NODES);
-
-export function createModalFiltersWatcher({ nextFrame, ...host }: ModalFiltersWatcherHost) {
-  const sync = () => syncModalFilters(document, host);
-  const applyLock = (toolbar: Element, lock: LockView) => changeWindow(toolbar, { lock }, host);
-  const failSearch = (toolbar: Element) => changeWindow(toolbar, { hasSearchFailed: true }, host);
-  return { ...createFrameWatcher(isFilterMutation, sync, nextFrame), sync, applyLock, failSearch };
-}
+export const createModalFilters = (host: ModalFiltersHost) => ({
+  sync: () => syncModalFilters(document, host),
+  applyLock: (toolbar: Element, lock: LockView) => changeWindow(toolbar, { lock }, host),
+  failSearch: (toolbar: Element) => changeWindow(toolbar, { hasSearchFailed: true }, host),
+});

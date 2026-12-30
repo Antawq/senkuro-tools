@@ -1,5 +1,4 @@
-import { CARD_LINK } from '../shared/cards';
-import { addedCards } from '../shared/render-loop';
+import { addedCards, CARD_LINK } from '../shared/cards';
 
 export function watchEarlyCards(pageDocument: Document, paint: (cards: HTMLAnchorElement[]) => void): () => void {
   const paintAny = (cards: HTMLAnchorElement[]): void => {

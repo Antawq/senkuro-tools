@@ -8,10 +8,9 @@ import { APP_MOUNTED_ATTRIBUTE } from '../utils/shared/app-mounted';
 import { PRICE_VIEW_ATTRIBUTE } from '../utils/shared/price-signal';
 import { GUARD_ATTRIBUTE, GUARD_READY } from '../utils/shared/refresh-signal';
 import { SITE_LOCK_PATH, type LockView } from '../utils/trades/lock-filter';
-import { createModalFiltersWatcher, isFilterMutation, syncModalFilters } from '../utils/trades/modal-filters';
-import { createModalRefreshWatcher, isModalMutation, syncModalRefreshButtons } from '../utils/trades/modal-refresh';
-import { isPickerMutation, updateShardSwitches } from '../utils/trades/shard-switch';
-import { isTradeMutation } from '../utils/trades/trade-summary';
+import { createModalFilters, syncModalFilters } from '../utils/trades/modal-filters';
+import { syncModalRefreshButtons } from '../utils/trades/modal-refresh';
+import { updateShardSwitches } from '../utils/trades/shard-switch';
 import { syncRangeControl } from '../utils/sort/range-control';
 import { installIntersectionObservers } from './helpers/intersection-observer';
 
@@ -255,17 +254,17 @@ describe('the search on a user cards step', () => {
 
   it('offers to try again after a failure, and does not ask by itself until then', () => {
     document.body.innerHTML = windowHtml('own');
-    const watcher = createModalFiltersWatcher({ nextFrame: (run) => run(), listSearch });
-    watcher.sync();
+    const filters = createModalFilters({ listSearch });
+    filters.sync();
     type('Ёлка');
-    watcher.failSearch(toolbar());
+    filters.failSearch(toolbar());
     const retry = document.querySelector<HTMLButtonElement>('.senkutools-modal-search__retry');
     expect(retry?.hidden).toBe(false);
     expect(search).toHaveBeenLastCalledWith(toolbar(), '');
     retry?.click();
     expect(search).toHaveBeenLastCalledWith(toolbar(), 'Ёлка');
     expect(retry?.hidden).toBe(true);
-    expect(() => watcher.failSearch(document.createElement('div'))).not.toThrow();
+    expect(() => filters.failSearch(document.createElement('div'))).not.toThrow();
   });
 });
 
@@ -389,94 +388,9 @@ describe('the paging of a filtered list', () => {
   });
 });
 
-describe('the watcher', () => {
-  const frames: (() => void)[] = [];
-  const nextFrame = (run: () => void) => void frames.push(run);
-  const record = (target: Node, addedNodes: Node[] = [], removedNodes: Node[] = []) => ({ target, addedNodes, removedNodes }) as unknown as MutationRecord;
-
-  beforeEach(() => {
-    frames.length = 0;
-  });
-
-  it('syncs once per frame however many relevant mutations came', () => {
-    document.body.innerHTML = windowHtml('own');
-    const watcher = createModalFiltersWatcher({ nextFrame, listSearch });
-    watcher.watch([record(results(), [document.createElement('div')]), record(results(), [document.createElement('div')])]);
-    expect(frames).toHaveLength(1);
-    frames[0]?.();
-    expect(searchTrigger()).not.toBeNull();
-  });
-
-  it('resyncs on the attribute record of a shard view change, so the note follows the view with no other mutation', () => {
-    show('own');
-    picker().setAttribute('data-senkutools-shard-view', 'cards');
-    expect(isFilterMutation(record(picker(), []))).toBe(true);
-  });
-
-  it('ignores the controls and the note it draws itself, and the controls of the other features', () => {
-    show('partner', [ROWS[0] as RowSpec]);
-    chooseLock('unlocked');
-    const own = [document.querySelector('.senkutools-lock-filter'), document.querySelector('.senkutools-modal-search'), note()] as Element[];
-    for (const node of own) {
-      expect(isFilterMutation(record(picker(), [node]))).toBe(false);
-      expect(isFilterMutation(record(picker(), [], [node]))).toBe(false);
-      expect(isFilterMutation(record(node, [document.createElement('span')]))).toBe(false);
-    }
-    expect(isFilterMutation(record(results(), [document.createElement('div')]))).toBe(true);
-  });
-
-  it('is not woken by a refresh button, a price control, or badge nodes either', () => {
-    show('partner');
-    for (const className of [
-      'senkutools-modal-refresh',
-      'senkutools-price-filter',
-      'senkutools-price-filter__empty',
-      'senkuro-copy-btn',
-      'senkutools-unpriced-badge',
-    ]) {
-      const node = document.createElement('div');
-      node.className = className;
-      expect(isFilterMutation(record(toolbar(), [node]))).toBe(false);
-    }
-  });
-});
-
-describe('the other watchers of the window', () => {
-  const record = (target: Node, addedNodes: Node[] = [], removedNodes: Node[] = []) => ({ target, addedNodes, removedNodes }) as unknown as MutationRecord;
-
-  it.each([
-    ['the lock control', '.senkutools-lock-filter'],
-    ['the search control', '.senkutools-modal-search'],
-    ['the empty note', '.senkutools-modal-filters__empty'],
-  ])('ignore %s being added, removed or changed', (_name, selector) => {
-    show('partner', [ROWS[0] as RowSpec]);
-    chooseLock('unlocked');
-    const node = document.querySelector(selector) as Element;
-    const parent = node.parentElement as Element;
-    for (const isRelevant of [isPickerMutation, isModalMutation, isTradeMutation]) {
-      expect(isRelevant(record(parent, [node]))).toBe(false);
-      expect(isRelevant(record(parent, [], [node]))).toBe(false);
-      expect(isRelevant(record(node, [document.createElement('span')]))).toBe(false);
-    }
-  });
-
-  it.each(['senkuro-copy-btn', 'senkutools-unpriced-badge'])('ignore badge node .%s added, removed or updated', (className) => {
-    show('partner');
-    const card = results().firstElementChild as Element;
-    const badge = document.createElement('div');
-    badge.className = className;
-    card.append(badge);
-    for (const isRelevant of [isPickerMutation, isModalMutation, isTradeMutation]) {
-      expect(isRelevant(record(card, [badge]))).toBe(false);
-      expect(isRelevant(record(card, [], [badge]))).toBe(false);
-      expect(isRelevant(record(badge, [document.createElement('span')]))).toBe(false);
-    }
-  });
-});
-
 describe('every toolbar sync together', () => {
   const view = { label: 'Цена', range: null };
-  const refreshHost = { isReady: () => true, refresh: () => Promise.resolve('done' as const), nextFrame: (run: () => void) => run() };
+  const refreshHost = { isReady: () => true, refresh: () => Promise.resolve('done' as const) };
 
   const syncEverything = () => {
     updateShardSwitches();
@@ -530,8 +444,7 @@ describe('every toolbar sync together', () => {
   it('keep the refresh button last when the window asks for it again after the controls were drawn', () => {
     document.body.innerHTML = windowHtml('partner');
     sync();
-    const watcher = createModalRefreshWatcher(refreshHost);
-    watcher.watch([{ target: toolbar(), addedNodes: [document.createElement('div')], removedNodes: [] } as unknown as MutationRecord]);
+    syncModalRefreshButtons(refreshHost);
     expect(toolbar().lastElementChild?.classList.contains('senkutools-modal-refresh')).toBe(true);
     sync();
     expect(toolbar().lastElementChild?.classList.contains('senkutools-modal-refresh')).toBe(true);
@@ -540,18 +453,14 @@ describe('every toolbar sync together', () => {
 
   it('restores a lock choice through applyLock and reports user choices to onLockChange', () => {
     const chosen: LockView[] = [];
-    const watcher = createModalFiltersWatcher({
-      nextFrame: (run) => run(),
-      listSearch,
-      onLockChange: (_, lock) => void chosen.push(lock),
-    });
+    const filters = createModalFilters({ listSearch, onLockChange: (_, lock) => void chosen.push(lock) });
     document.body.innerHTML = windowHtml('partner');
-    watcher.applyLock(toolbar(), 'unlocked');
+    filters.applyLock(toolbar(), 'unlocked');
     expect(shownIds()).toEqual(['tek-yulnia-f', 'new-card-x']);
     expect(chosen).toEqual([]);
     chooseLock('locked');
     expect(chosen).toEqual(['locked']);
     const orphan = document.createElement('div');
-    expect(() => watcher.applyLock(orphan, 'all')).not.toThrow();
+    expect(() => filters.applyLock(orphan, 'all')).not.toThrow();
   });
 });

@@ -1,13 +1,12 @@
-import { USER_CARD_FILTERS } from '../shared/user-card-filters';
 import { isAppMounted } from '../shared/app-mounted';
 import { createRefreshButton } from '../shared/refresh-button';
 import type { RefreshOutcome } from '../shared/refresh-signal';
-import { extractProfileSlug } from './profile-cards';
+import { USER_CARD_FILTERS } from '../shared/site-places';
+import { cardsPageSlugOf } from '../shared/user-address';
 import { warnStoreFailure } from './profile-store';
 
 export const REFRESH_BUTTON_ID = 'senkutools-inventory-refresh';
 
-const CARDS_PATH = /^\/users\/[^/?#]+\/cards\/?$/;
 const HEADER = 'header.back';
 const TITLE = 'h2';
 
@@ -18,8 +17,6 @@ export interface RefreshHost {
   reload: () => void;
   redraw: () => void;
 }
-
-const findCardsSlug = (): string | null => (CARDS_PATH.test(window.location.pathname) ? extractProfileSlug(window.location.pathname) : null);
 
 const findCardsTitle = (): Element | null => document.querySelector(USER_CARD_FILTERS)?.closest(HEADER)?.querySelector(TITLE) ?? null;
 
@@ -40,7 +37,7 @@ function createProfileRefreshButton(slug: string, host: RefreshHost): HTMLButton
 }
 
 export function syncRefreshButton(host: RefreshHost): void {
-  const slug = findCardsSlug();
+  const slug = cardsPageSlugOf(window.location.pathname);
   const cardsTitle = findCardsTitle();
   const existingButton = document.getElementById(REFRESH_BUTTON_ID);
   const canPlaceButton = slug !== null && cardsTitle !== null;
@@ -49,6 +46,3 @@ export function syncRefreshButton(host: RefreshHost): void {
   if (!canPlaceButton || !isAppMounted(document)) return;
   cardsTitle.after(createProfileRefreshButton(slug, host));
 }
-
-export const isRefreshButtonMissing = (): boolean =>
-  Boolean(findCardsSlug() && findCardsTitle() && !document.getElementById(REFRESH_BUTTON_ID) && isAppMounted(document));

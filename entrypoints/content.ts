@@ -18,6 +18,7 @@ import '@/assets/catalog.css';
 import { defineContentScript } from '#imports';
 
 import { APP_MOUNTED_EVENT, isAppMounted } from '@/utils/shared/app-mounted';
+import { CARD_LINK } from '@/utils/shared/cards';
 import { loadDatabase } from '@/utils/shared/database';
 import { createFilterMemory, type PlaceMemory } from '@/utils/shared/filter-memory';
 import { createFrameWait } from '@/utils/shared/frame-wait';
@@ -25,18 +26,18 @@ import { SENKURO_MATCHES } from '@/utils/shared/hosts';
 import { whenDocumentReady } from '@/utils/shared/document-ready';
 import { watchEarlyCards } from '@/utils/badges/early-cards';
 import { createPriceBadges } from '@/utils/badges/price-badges';
-import { isPosterButtonMissing, syncPosterButton, type PosterButtonHost } from '@/utils/poster/poster-button';
+import { syncPosterButton, type PosterButtonHost } from '@/utils/poster/poster-button';
 import { closeStalePosterDialogs, openPosterDialog } from '@/utils/poster/poster-dialog';
 import { createPosterDialogHost } from '@/utils/poster/poster-host';
-import { createCardSearchHost, isCardCatalogSearchMissing, syncCardCatalogSearch } from '@/utils/catalog/card-catalog-search';
-import { isCatalogResetStale, syncCatalogReset } from '@/utils/catalog/catalog-reset';
-import { failInventorySearch, isInventorySearchMissing, syncInventorySearch } from '@/utils/profile/inventory-search';
-import { isRefreshButtonMissing, syncRefreshButton, type RefreshHost } from '@/utils/profile/inventory-refresh';
+import { createCardSearchHost, syncCardCatalogSearch } from '@/utils/catalog/card-catalog-search';
+import { syncCatalogReset } from '@/utils/catalog/catalog-reset';
+import { failInventorySearch, syncInventorySearch } from '@/utils/profile/inventory-search';
+import { syncRefreshButton, type RefreshHost } from '@/utils/profile/inventory-refresh';
 import {
   abortProfileLoading,
   forgetProfileBadge,
   handleOutsideClick,
-  profileBadgeMissing,
+  NICKNAME_PLACES,
   removeProfileBadge,
   updateProfileBadge,
 } from '@/utils/profile/profile-dom';
@@ -47,23 +48,25 @@ import { createSearchSignals } from '@/utils/search/search-signal';
 import { createSearchView } from '@/utils/search/search-view';
 import { canFilterLists } from '@/utils/shared/list-filters';
 import { LIST_SCOPES } from '@/utils/shared/list-scope';
-import { addedCards, createRenderLoop } from '@/utils/shared/render-loop';
+import { createPageLoop } from '@/utils/shared/page-loop';
 import { priceOrderSignal, priceRowsSignal, priceStateSignal, priceViewSignal } from '@/utils/shared/price-signal';
 import { isGuardReady, requestInventoryRefresh } from '@/utils/shared/refresh-signal';
 import type { ListSearch } from '@/utils/shared/search-field';
 import { loadSettings, watchSettings } from '@/utils/shared/settings';
+import { CATALOG, LIST_TOOLBARS, TRADE_WINDOW, USER_CARD_FILTERS } from '@/utils/shared/site-places';
 import { closeToolbarPanels } from '@/utils/shared/toolbar-panel';
 import { TOOLBAR } from '@/utils/shared/trade-modal';
 import { createMemoryCapture } from '@/utils/sort/memory-capture';
 import { createMemoryRestore } from '@/utils/sort/memory-restore';
 import { memoryPlaceOf } from '@/utils/sort/sort-places';
-import { createPriceSort, hasSortMutation } from '@/utils/sort/sort-view';
+import { createPriceSort } from '@/utils/sort/sort-view';
 import { createTokenBar } from '@/utils/token/token-bar';
-import { createModalFiltersWatcher } from '@/utils/trades/modal-filters';
-import { createModalRefreshWatcher } from '@/utils/trades/modal-refresh';
-import { createShardSwitchWatcher, SHARD_VIEW_ATTRIBUTE } from '@/utils/trades/shard-switch';
+import { createModalFilters } from '@/utils/trades/modal-filters';
+import { syncModalRefreshButtons, type ModalRefreshHost } from '@/utils/trades/modal-refresh';
+import { createShardSwitches } from '@/utils/trades/shard-switch';
 import { createTradeStore, listenForTrades } from '@/utils/trades/trade-capture';
-import { isTradeMutation, updateTradeSummaries } from '@/utils/trades/trade-summary';
+import { TRADE_PLACES } from '@/utils/trades/trade-dom';
+import { updateTradeSummaries } from '@/utils/trades/trade-summary';
 
 const applySummaryFontSize = (size: number) => document.documentElement.style.setProperty('--senkuro-summary-font-size', `${size}px`);
 
@@ -92,52 +95,24 @@ export default defineContentScript({
       refresh: () => requestInventoryRefresh(document, 'grid'),
       forget: forgetProfileBadge,
       reload: () => window.location.reload(),
-      redraw: () => loop.schedule(),
+      redraw: () => page.schedule(),
     };
     const posterButtonHost: PosterButtonHost = {
       openDialog: (cards, profileSlug) =>
-        void loadDatabase().then((loadedDatabase) =>
-          openPosterDialog(
-            cards,
-            profileSlug,
-            createPosterDialogHost({
-              pageDocument: document,
-              database: loadedDatabase,
-              settings,
-              fetchNickname: (slug, signal) => fetchProfileUser(slug, undefined, signal).then((user) => user?.name ?? null),
-              nextFrame,
-              isTouch: touch,
-            })
-          )
+        openPosterDialog(
+          cards,
+          profileSlug,
+          createPosterDialogHost({
+            pageDocument: document,
+            database,
+            settings,
+            fetchNickname: (slug, signal) => fetchProfileUser(slug, undefined, signal).then((user) => user?.name ?? null),
+            nextFrame,
+            isTouch: touch,
+          })
         ),
     };
     const cardSearchHost = createCardSearchHost(document);
-    const loop = createRenderLoop(
-      [
-        { name: 'cards', trigger: 'cards', render: (db, cards) => badges.update(db, settings, cards) },
-        { name: 'trades', trigger: 'trades', render: (db) => updateTradeSummaries(db, settings, tradeStore) },
-        {
-          name: 'profile',
-          render: (db) => {
-            updateProfileBadge({ db, valuation: settings, redraw: loop.schedule });
-            syncRefreshButton(inventoryRefresh);
-          },
-        },
-        {
-          name: 'sort',
-          render: (db) => {
-            memoryRestore.sync();
-            priceSorts.forEach((priceSort) => priceSort.sync(db, settings));
-          },
-        },
-        { name: 'poster', render: () => syncPosterButton(document, posterButtonHost) },
-        { name: 'inventorySearch', render: () => syncInventorySearch(document, listSearch) },
-        { name: 'catalogReset', render: () => syncCatalogReset(document) },
-        { name: 'cardCatalogSearch', render: (db) => syncCardCatalogSearch(document, db, cardSearchHost) },
-      ],
-      loadDatabase,
-      nextFrame
-    );
     const filterMemory = createFilterMemory();
     const memoryCapture = createMemoryCapture(document, filterMemory, { nextFrame });
     const rememberOnToolbar = (toolbar: Element | null, patch: Partial<PlaceMemory>) => {
@@ -151,7 +126,7 @@ export default defineContentScript({
         setView: (isOn, sort) => void document.dispatchEvent(new CustomEvent(priceViewSignal.name, { detail: priceViewSignal.encode({ scope, isOn, sort }) })),
         sendOrder: (order) => void document.dispatchEvent(new CustomEvent(priceOrderSignal.name, { detail: priceOrderSignal.encode({ scope, ...order }) })),
         runAfter: (run, delayMs) => void ctx.setTimeout(run, delayMs),
-        schedule: loop.schedule,
+        schedule: () => page.schedule(),
         rememberRange: (toolbar, range) => rememberOnToolbar(toolbar, { range }),
         searchFailed: (toolbar) => {
           failInventorySearch(toolbar);
@@ -164,12 +139,11 @@ export default defineContentScript({
       enter: (toolbar) => priceSorts.forEach((priceSort) => priceSort.enterSearch(toolbar)),
       leave: (toolbar) => priceSorts.forEach((priceSort) => priceSort.leaveSearch(toolbar)),
     };
-    const shardSwitches = createShardSwitchWatcher({
-      nextFrame,
-      onSelect: (modal, shardView) => rememberOnToolbar(modal.querySelector(TOOLBAR), { shardView }),
+    const shardSwitches = createShardSwitches((modal, shardView) => {
+      rememberOnToolbar(modal.querySelector(TOOLBAR), { shardView });
+      page.schedule();
     });
-    const modalFilters = createModalFiltersWatcher({
-      nextFrame,
+    const modalFilters = createModalFilters({
       listSearch,
       onLockChange: (toolbar, lock) => rememberOnToolbar(toolbar, { lock }),
     });
@@ -186,35 +160,30 @@ export default defineContentScript({
         if (saved.lock !== null) modalFilters.applyLock(toolbar, saved.lock);
       },
     });
-    const modalRefresh = createModalRefreshWatcher({
+    const modalRefresh: ModalRefreshHost = {
       isReady: () => isGuardReady(document),
       refresh: () => requestInventoryRefresh(document, 'picker'),
-      nextFrame,
-    });
+    };
 
-    const observer = new MutationObserver((mutations) => {
-      const cards = addedCards(mutations);
-      const tradesChanged = mutations.some(isTradeMutation);
-      shardSwitches.watch(mutations);
-      modalFilters.watch(mutations);
-      modalRefresh.watch(mutations);
-      loop.addCards(cards);
-      if (tradesChanged) loop.markTrades();
-      if (
-        cards.length > 0 ||
-        tradesChanged ||
-        profileBadgeMissing() ||
-        isRefreshButtonMissing() ||
-        isPosterButtonMissing(document) ||
-        isInventorySearchMissing(document) ||
-        isCatalogResetStale(document) ||
-        isCardCatalogSearchMissing(document) ||
-        hasSortMutation(mutations)
-      )
-        loop.schedule();
-    });
-    observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributeFilter: [SHARD_VIEW_ATTRIBUTE] });
-    ctx.onInvalidated(() => observer.disconnect());
+    const page = createPageLoop(
+      [
+        { name: 'price badges', place: CARD_LINK, sync: ({ cards }) => badges.update(database, settings, cards) },
+        { name: 'trade totals', place: TRADE_PLACES, sync: () => updateTradeSummaries(database, settings, tradeStore) },
+        { name: 'profile value', place: NICKNAME_PLACES, sync: () => updateProfileBadge({ db: database, valuation: settings, redraw: () => page.schedule() }) },
+        { name: 'inventory refresh', place: USER_CARD_FILTERS, sync: () => syncRefreshButton(inventoryRefresh) },
+        { name: 'filter memory', place: LIST_TOOLBARS, sync: memoryRestore.sync },
+        { name: 'price sort', place: LIST_TOOLBARS, sync: () => priceSorts.forEach((priceSort) => priceSort.sync(database, settings)) },
+        { name: 'poster', place: USER_CARD_FILTERS, sync: () => syncPosterButton(document, posterButtonHost) },
+        { name: 'inventory search', place: LIST_TOOLBARS, sync: () => syncInventorySearch(document, listSearch) },
+        { name: 'shard switch', place: TRADE_WINDOW, sync: shardSwitches.sync },
+        { name: 'modal filters', place: TRADE_WINDOW, sync: modalFilters.sync },
+        { name: 'modal refresh', place: TRADE_WINDOW, sync: () => syncModalRefreshButtons(modalRefresh) },
+        { name: 'catalog reset', place: CATALOG, sync: () => syncCatalogReset(document) },
+        { name: 'card catalog search', place: CATALOG, sync: () => syncCardCatalogSearch(document, database, cardSearchHost) },
+      ],
+      { root: document.body, nextFrame, readInputs: () => ({ database, settings }) }
+    );
+    ctx.onInvalidated(page.stop);
 
     ctx.onInvalidated(
       watchSettings(settings, (next, key) => {
@@ -228,7 +197,7 @@ export default defineContentScript({
           return;
         }
         badges.reset();
-        void loop.renderAll();
+        page.syncAll();
       })
     );
 
@@ -260,27 +229,16 @@ export default defineContentScript({
       badges.resetPage();
       removeProfileBadge();
       closeStalePosterDialogs(document);
-      loop.schedule();
-      void loop.renderAll();
+      page.syncAll();
     });
 
-    ctx.addEventListener(document, APP_MOUNTED_EVENT, () => {
-      modalFilters.sync();
-      void loop.renderAll();
-    });
+    ctx.addEventListener(document, APP_MOUNTED_EVENT, page.syncAll);
     ctx.addEventListener(document, 'click', handleOutsideClick);
     ctx.onInvalidated(() => abortProfileLoading());
 
-    listenForTrades(
-      tradeStore,
-      () => {
-        loop.markTrades();
-        loop.schedule();
-      },
-      ctx.signal
-    );
+    listenForTrades(tradeStore, page.schedule, ctx.signal);
     void tokenBar.sync(settings.showToken);
-    void filterMemory.load().then(() => loop.schedule());
-    void loop.renderAll();
+    void filterMemory.load().then(page.schedule);
+    page.syncAll();
   },
 });

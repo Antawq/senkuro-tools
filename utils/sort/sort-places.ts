@@ -1,9 +1,8 @@
 import type { MemoryPlace } from '../shared/filter-memory';
 import type { ListScope } from '../shared/list-scope';
-import { MODAL_CONTENT_SELECTOR } from '../shared/modal-selectors';
+import { CARD_GRID, DECK_RESULTS, DECK_TOOLBAR, LIST_TOOLBARS, USER_CARD_FILTERS, WINDOW } from '../shared/site-places';
 import { MODAL, RESULTS_CLASS, TOOLBAR, isCatalogStep, modalModeOf } from '../shared/trade-modal';
-import { DECK_RESULTS, DECK_TOOLBAR, USER_CARD_FILTERS } from '../shared/user-card-filters';
-import { DECK, GRID, OPEN_TRIGGER } from './sort-dom';
+import { DECK, OPEN_TRIGGER } from './sort-dom';
 
 export interface SortPlace {
   scope: ListScope;
@@ -44,7 +43,7 @@ const PLACE_KINDS: readonly PlaceKind[] = [
     scope: 'grid',
     canOrderLoadedCards: true,
     mobileClass: null,
-    resultsOf: (toolbar) => toolbar.ownerDocument.querySelector<HTMLElement>(GRID),
+    resultsOf: (toolbar) => toolbar.ownerDocument.querySelector<HTMLElement>(CARD_GRID),
     listAreaOf: (toolbar) => toolbar.closest(GRID_AREA),
     isCardList: () => true,
   },
@@ -71,8 +70,6 @@ const PLACE_KINDS: readonly PlaceKind[] = [
   },
 ];
 
-const ANY_TOOLBAR = PLACE_KINDS.map((kind) => kind.toolbar).join(', ');
-
 function placeOf(toolbar: Element): SortPlace | null {
   const kind = PLACE_KINDS.find((candidate) => toolbar.matches(candidate.toolbar));
   if (!kind) return null;
@@ -89,7 +86,7 @@ function placeOf(toolbar: Element): SortPlace | null {
 }
 
 export const findPlaces = (pageDocument: Document, scope: ListScope): SortPlace[] =>
-  [...pageDocument.querySelectorAll(ANY_TOOLBAR)].flatMap((toolbar) => placeOf(toolbar) ?? []).filter((place) => place.scope === scope);
+  [...pageDocument.querySelectorAll(LIST_TOOLBARS)].flatMap((toolbar) => placeOf(toolbar) ?? []).filter((place) => place.scope === scope);
 
 export function memoryPlaceOf(toolbar: Element): MemoryPlace | null {
   if (toolbar.matches(USER_CARD_FILTERS)) return 'grid';
@@ -99,7 +96,7 @@ export function memoryPlaceOf(toolbar: Element): MemoryPlace | null {
 }
 
 function findTopToolbar(pageDocument: Document): Element | null {
-  const modals = pageDocument.querySelectorAll(MODAL_CONTENT_SELECTOR);
+  const modals = pageDocument.querySelectorAll(WINDOW);
   const topModal = modals.item(modals.length - 1);
   if (!topModal) return pageDocument.querySelector(PAGE_TOOLBARS);
   return topModal.matches(MODAL) ? topModal.querySelector(TOOLBAR) : null;
@@ -112,7 +109,7 @@ export function findMenuPlace(pageDocument: Document): SortPlace | null {
 
 export function findClickedPlace(pageDocument: Document): ClickedPlace | null {
   const trigger = pageDocument.querySelector<HTMLElement>(OPEN_TRIGGER);
-  const toolbar = trigger?.closest(ANY_TOOLBAR);
+  const toolbar = trigger?.closest(LIST_TOOLBARS);
   const place = toolbar ? placeOf(toolbar) : null;
   return trigger && place ? { place, trigger } : null;
 }

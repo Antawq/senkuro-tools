@@ -2,10 +2,10 @@ import { element } from '../shared/dom';
 import { canFilterLists } from '../shared/list-filters';
 import { SEARCH_CLASS } from '../shared/modal-filter-nodes';
 import { createSearchField, showSearchField, type ListSearch, type SearchField, type SearchFieldHost } from '../shared/search-field';
+import { DECK_RESULTS, DECK_TOOLBAR, USER_CARD_FILTERS } from '../shared/site-places';
 import { searchIcon } from '../shared/svg';
 import { createToolbarControls } from '../shared/toolbar-controls';
-import { DECK_RESULTS, DECK_TOOLBAR, USER_CARD_FILTERS } from '../shared/user-card-filters';
-import { extractProfileSlug } from './profile-cards';
+import { cardsPageSlugOf } from '../shared/user-address';
 
 export { SEARCH_CLASS };
 
@@ -13,7 +13,6 @@ const ICON_CLASS = `${SEARCH_CLASS}__close`;
 const OPEN_CLASS = `${SEARCH_CLASS}--open`;
 const POSTER_CONTROL = '.senkutools-poster__control';
 const ICON_SIZE_PX = 16;
-export const CARDS_PATH = /^\/users\/[^/?#]+\/cards\/?$/;
 
 interface InventorySearchControl {
   wrapper: HTMLElement;
@@ -35,12 +34,10 @@ interface SearchState {
 
 const controls = createToolbarControls<InventorySearchControl>();
 
-export const findCardsSlug = (pathname: string): string | null => (CARDS_PATH.test(pathname) ? extractProfileSlug(pathname) : null);
-
 const pathnameOf = (pageDocument: Document): string => pageDocument.defaultView?.location.pathname ?? pageDocument.location?.pathname ?? '';
 
 const SEARCH_PLACES: readonly SearchPlace[] = [
-  { keyOf: (pageDocument) => findCardsSlug(pathnameOf(pageDocument)), toolbar: USER_CARD_FILTERS, laterControls: [POSTER_CONTROL] },
+  { keyOf: (pageDocument) => cardsPageSlugOf(pathnameOf(pageDocument)), toolbar: USER_CARD_FILTERS, laterControls: [POSTER_CONTROL] },
   { keyOf: (pageDocument) => (pageDocument.querySelector(DECK_RESULTS) ? pathnameOf(pageDocument) : null), toolbar: DECK_TOOLBAR, laterControls: [] },
 ];
 
@@ -113,12 +110,4 @@ export function failInventorySearch(toolbar: Element): void {
   if (!state || !field) return;
   state.hasFailed = true;
   showSearchField(field, state);
-}
-
-export function isInventorySearchMissing(pageDocument: Document): boolean {
-  if (!canFilterLists(pageDocument)) return false;
-  return SEARCH_PLACES.some((place) => {
-    const toolbar = pageDocument.querySelector(place.toolbar);
-    return Boolean(place.keyOf(pageDocument) && toolbar && toolbar.querySelector(`:scope > .${SEARCH_CLASS}`) === null);
-  });
 }

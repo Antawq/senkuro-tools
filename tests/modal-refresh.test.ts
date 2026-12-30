@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { RefreshOutcome } from '../utils/shared/refresh-signal';
-import { MODAL_REFRESH_CLASS, createModalRefreshWatcher, isModalMutation, syncModalRefreshButtons, type ModalRefreshHost } from '../utils/trades/modal-refresh';
+import { MODAL_REFRESH_CLASS, syncModalRefreshButtons, type ModalRefreshHost } from '../utils/trades/modal-refresh';
 
 const HINT = ' Выбери до 50 карт, которые готов отдать взамен';
 
@@ -29,7 +29,6 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 interface Rig {
   host: ModalRefreshHost;
-  frames: (() => void)[];
   answer: (outcome: RefreshOutcome) => void;
   setReady: (isReady: boolean) => void;
 }
@@ -37,7 +36,6 @@ interface Rig {
 const createRig = (): Rig => {
   let isReady = true;
   let answer: (outcome: RefreshOutcome) => void = () => undefined;
-  const frames: (() => void)[] = [];
   const host: ModalRefreshHost = {
     isReady: () => isReady,
     refresh: vi.fn(
@@ -46,9 +44,8 @@ const createRig = (): Rig => {
           answer = resolve;
         })
     ),
-    nextFrame: (run) => void frames.push(run),
   };
-  return { host, frames, answer: (outcome) => answer(outcome), setReady: (next) => (isReady = next) };
+  return { host, answer: (outcome) => answer(outcome), setReady: (next) => (isReady = next) };
 };
 
 beforeEach(() => {
@@ -205,83 +202,5 @@ describe('pressing the button', () => {
     const { host } = press();
     syncModalRefreshButtons(host);
     expect(findButton()?.getAttribute('aria-disabled')).toBe('true');
-  });
-});
-
-describe('isModalMutation', () => {
-  const record = (target: Node, addedNodes: Node[] = [], removedNodes: Node[] = []) => ({ target, addedNodes, removedNodes }) as unknown as MutationRecord;
-
-  it('is true for rows added to the list of a window, and for a window that was just added', () => {
-    document.body.innerHTML = modalHtml();
-    const list = document.querySelector('.modal-trade__body-result') as Element;
-    expect(isModalMutation(record(list, [document.createElement('div')]))).toBe(true);
-    expect(isModalMutation(record(document.body, [document.querySelector('.modal-content--trade') as Element]))).toBe(true);
-  });
-
-  it('is true for the title of the window changing, as when the offer window goes from one step to the next', () => {
-    document.body.innerHTML = modalHtml();
-    const title = (document.querySelector('.modal-trade__header h4') as HTMLElement).firstChild as Text;
-    expect(isModalMutation(record(title))).toBe(true);
-  });
-
-  it('is false for the button itself being added or removed', () => {
-    document.body.innerHTML = modalHtml();
-    syncModalRefreshButtons(createRig().host);
-    const own = findButton() as Element;
-    expect(isModalMutation(record(findToolbar(), [own]))).toBe(false);
-    expect(isModalMutation(record(findToolbar(), [], [own]))).toBe(false);
-    expect(isModalMutation(record(own, [document.createElement('span')]))).toBe(false);
-  });
-
-  it('is false for the price range control and its empty note being added, removed or relabelled', () => {
-    document.body.innerHTML = modalHtml();
-    for (const className of ['senkutools-price-filter', 'senkutools-price-filter__empty']) {
-      const own = document.createElement('div');
-      own.className = className;
-      expect(isModalMutation(record(findToolbar(), [own]))).toBe(false);
-      expect(isModalMutation(record(findToolbar(), [], [own]))).toBe(false);
-      expect(isModalMutation(record(own, [document.createElement('span')]))).toBe(false);
-    }
-  });
-
-  it('is false for a change outside every window', () => {
-    document.body.innerHTML = modalHtml() + '<div class="elsewhere"></div>';
-    expect(isModalMutation(record(document.querySelector('.elsewhere') as Element, [document.createElement('div')]))).toBe(false);
-  });
-});
-
-describe('createModalRefreshWatcher', () => {
-  const insideWindow = () => {
-    document.body.innerHTML = modalHtml();
-    return {
-      target: document.querySelector('.modal-trade__body-result') as Node,
-      addedNodes: [document.createElement('div')],
-      removedNodes: [],
-    } as unknown as MutationRecord;
-  };
-
-  it('syncs the buttons in the next frame, once for a burst of changes', () => {
-    const { host, frames } = createRig();
-    const watcher = createModalRefreshWatcher(host);
-    const change = insideWindow();
-    watcher.watch([change, change]);
-    watcher.watch([change]);
-    expect(frames).toHaveLength(1);
-    expect(findButton()).toBeNull();
-    frames[0]?.();
-    expect(findButton()).not.toBeNull();
-    watcher.watch([change]);
-    expect(frames).toHaveLength(2);
-  });
-
-  it('does nothing for changes that are not in a window, nor for the button it added itself', () => {
-    const { host, frames } = createRig();
-    const watcher = createModalRefreshWatcher(host);
-    insideWindow();
-    syncModalRefreshButtons(host);
-    const own = findButton() as Node;
-    watcher.watch([{ target: findToolbar(), addedNodes: [own], removedNodes: [] } as unknown as MutationRecord]);
-    watcher.watch([{ target: document.body, addedNodes: [document.createElement('p')], removedNodes: [] } as unknown as MutationRecord]);
-    expect(frames).toHaveLength(0);
   });
 });

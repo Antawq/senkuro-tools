@@ -5,7 +5,7 @@ import type { Database } from '../utils/shared/database';
 import type { ListScope } from '../utils/shared/list-scope';
 import { priceRowsSignal, priceStateSignal, type PriceOrder, type PriceStateName, type ViewSort } from '../utils/shared/price-signal';
 import type { PriceRange } from '../utils/sort/price-range';
-import { createPriceSort, hasSortMutation, type PriceSort, type SortHost } from '../utils/sort/sort-view';
+import { createPriceSort, type PriceSort, type SortHost } from '../utils/sort/sort-view';
 import { installIntersectionObservers } from './helpers/intersection-observer';
 
 const database: Database = {
@@ -614,33 +614,6 @@ describe('what the page says', () => {
   });
 });
 
-describe('hasSortMutation', () => {
-  const record = (target: Node, added: Node[] = [], removed: Node[] = []): MutationRecord =>
-    ({ target, addedNodes: added as unknown as NodeList, removedNodes: removed as unknown as NodeList }) as MutationRecord;
-
-  it('notices changes in the grid, the bar, and the sort menu, and a menu that is added', () => {
-    render({ hasMenu: true });
-    expect(hasSortMutation([record(document.querySelector('.user-cards-grid')!)])).toBe(true);
-    expect(hasSortMutation([record(document.querySelector('.user-card__filters button')!)])).toBe(true);
-    expect(hasSortMutation([record(document.querySelector('#cards-browse-order .dropdown-menu')!)])).toBe(true);
-    expect(hasSortMutation([record(document.querySelector('.user-card span, .radio__label span')!.firstChild ?? document.body)])).toBe(true);
-    const popper = document.querySelector('#cards-browse-order')!;
-    expect(hasSortMutation([record(document.body, [popper])])).toBe(true);
-    const wrapper = document.createElement('div');
-    wrapper.append(popper.cloneNode(true));
-    expect(hasSortMutation([record(document.body, [wrapper])])).toBe(true);
-  });
-
-  it('does not notice the rest of the page', () => {
-    render({ hasMenu: true });
-    const other = document.createElement('p');
-    document.body.append(other);
-    expect(hasSortMutation([record(other, [document.createElement('span'), document.createTextNode('x')])])).toBe(false);
-    expect(hasSortMutation([record(document.createTextNode('x'))])).toBe(false);
-    expect(hasSortMutation([])).toBe(false);
-  });
-});
-
 interface WindowPage {
   hint?: string;
   label?: string;
@@ -841,18 +814,6 @@ describe('the lists of a window and of the deck builder', () => {
     expect(vi.mocked(host.schedule).mock.calls.length).toBe(before);
     expect(orders).toEqual([]);
     expect(grid()?.getAttribute('data-senkutools-sort-state')).toBe('loading');
-  });
-
-  it('are noticed when a window, its header, toolbar or list, or the deck builder changes, and when a window is taken away', () => {
-    document.body.innerHTML = windowHtml() + deckHtml();
-    const record = (target: Node, removed: Node[] = []): MutationRecord =>
-      ({ target, addedNodes: [] as unknown as NodeList, removedNodes: removed as unknown as NodeList }) as MutationRecord;
-    for (const selector of ['.modal-trade__header-hint', '#window-sort span', '.modal-trade__body-result', '.card-browse__form', '.card-browse__cnt-result']) {
-      expect(hasSortMutation([record(document.querySelector(selector)!)])).toBe(true);
-    }
-    const closed = document.querySelector('.modal-content--trade')!;
-    closed.remove();
-    expect(hasSortMutation([record(document.body, [closed])])).toBe(true);
   });
 });
 

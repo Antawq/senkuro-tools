@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { UserCard } from '../utils/profile/user-cards';
-import { calculateProfileValue, extractProfileSlug, fetchProfileCards, fetchProfileUser } from '../utils/profile/profile-cards';
+import { calculateProfileValue, fetchProfileCards, fetchProfileUser } from '../utils/profile/profile-cards';
 import { answerCollection, type CollectionRequest, type ServedCard } from './helpers/collection-server';
 
 const plain = { commission: false, valueBySplit: false, valueBasis: 'bank' as const, excludeShards: false };
@@ -14,26 +14,6 @@ const mockDb = {
 };
 
 describe('profile-cards', () => {
-  describe('extractProfileSlug', () => {
-    it('extracts slug from simple profile url', () => {
-      expect(extractProfileSlug('/users/tokunbek')).toBe('tokunbek');
-    });
-
-    it('extracts slug with @ prefix and sub-routes', () => {
-      expect(extractProfileSlug('/users/@12345/cards')).toBe('@12345');
-    });
-
-    it('returns null on non-user routes or reserved paths', () => {
-      expect(extractProfileSlug('/cards/soran')).toBeNull();
-      expect(extractProfileSlug('/users/settings')).toBeNull();
-      expect(extractProfileSlug('/users/notifications')).toBeNull();
-    });
-
-    it('keeps a slug with a broken escape instead of throwing', () => {
-      expect(extractProfileSlug('/users/%E0%A4%A')).toBe('%E0%A4%A');
-    });
-  });
-
   describe('fetchProfileUser', () => {
     it('queries user by slug and returns id and name', async () => {
       const mockTransport = {

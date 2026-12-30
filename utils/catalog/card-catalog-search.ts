@@ -4,6 +4,7 @@ import type { Database } from '../shared/database';
 import { childWithClass, element } from '../shared/dom';
 import { execute } from '../shared/graphql';
 import { SEARCH_CLASS } from '../shared/modal-filter-nodes';
+import { CATALOG } from '../shared/site-places';
 import { closeIcon, searchIcon } from '../shared/svg';
 import { characterFilterSignal } from './character-filter';
 
@@ -17,7 +18,6 @@ export const CARD_SEARCH_TEXT = {
 } as const;
 
 const CARDS_CATALOG_PATH = /^\/browse\/cards(\/|$)/;
-const CATALOG = '.catalog-cnt';
 const CATALOG_NAV_CLASS = 'catalog-cnt__nav';
 const LIST_CLASS = `${CARD_SEARCH_CLASS}__list`;
 const OPTION_CLASS = `${CARD_SEARCH_CLASS}__option`;
@@ -191,9 +191,3 @@ export function syncCardCatalogSearch(pageDocument: Document, database: Database
   if (nav) nav.after(search);
   else catalog.prepend(search);
 }
-
-export const isCardCatalogSearchMissing = (pageDocument: Document): boolean =>
-  isAppMounted(pageDocument) &&
-  CARDS_CATALOG_PATH.test(pageDocument.defaultView?.location.pathname ?? '') &&
-  pageDocument.querySelector(CATALOG) !== null &&
-  pageDocument.querySelector(`${CATALOG} > .${CARD_SEARCH_CLASS}`) === null;

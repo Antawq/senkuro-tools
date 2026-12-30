@@ -3,14 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { APP_MOUNTED_ATTRIBUTE } from '../utils/shared/app-mounted';
 import { PRICE_VIEW_ATTRIBUTE, PRICE_VIEW_PROTOCOL } from '../utils/shared/price-signal';
 import { GUARD_ATTRIBUTE, GUARD_READY } from '../utils/shared/refresh-signal';
-import {
-  failInventorySearch,
-  findCardsSlug,
-  isInventorySearchMissing,
-  resetInventorySearchState,
-  SEARCH_CLASS,
-  syncInventorySearch,
-} from '../utils/profile/inventory-search';
+import { failInventorySearch, resetInventorySearchState, SEARCH_CLASS, syncInventorySearch } from '../utils/profile/inventory-search';
 
 const CARDS_BODY_HTML = `
   <section class="client-body__item">
@@ -72,15 +65,6 @@ afterEach(() => {
   resetInventorySearchState();
   markPage({});
   document.body.innerHTML = '';
-});
-
-describe('findCardsSlug', () => {
-  it('extracts the slug from the cards page alone', () => {
-    expect(findCardsSlug('/users/phaivroh/cards')).toBe('phaivroh');
-    expect(findCardsSlug('/users/@12345/cards/')).toBe('@12345');
-    expect(findCardsSlug('/users/settings/cards')).toBeNull();
-    expect(findCardsSlug('/users/phaivroh')).toBeNull();
-  });
 });
 
 describe('the search of the cards page', () => {
@@ -173,9 +157,8 @@ describe('the search of the cards page', () => {
     ['before the site has mounted', { [GUARD_ATTRIBUTE]: GUARD_READY, [PRICE_VIEW_ATTRIBUTE]: '2' }],
     ['without the page script', { [APP_MOUNTED_ATTRIBUTE]: '' }],
     ['with a page script that cannot leave rows out', { [APP_MOUNTED_ATTRIBUTE]: '', [GUARD_ATTRIBUTE]: GUARD_READY }],
-  ])('is not drawn %s, and is not missed either', (_when, marks) => {
+  ])('is not drawn %s', (_when, marks) => {
     markPage(marks);
-    expect(isInventorySearchMissing(document)).toBe(false);
     sync();
     expect(control()).toBeNull();
   });
@@ -185,23 +168,15 @@ describe('the search of the cards page', () => {
     sync();
     expect(control()).toBeNull();
   });
-
-  it('is missed until it is drawn', () => {
-    expect(isInventorySearchMissing(document)).toBe(true);
-    sync();
-    expect(isInventorySearchMissing(document)).toBe(false);
-  });
 });
 
 describe('the search of the deck builder', () => {
   it('stands last in the toolbar and asks the list of the deck builder', () => {
     openPage('/decks/create', DECK_BODY_HTML);
-    expect(isInventorySearchMissing(document)).toBe(true);
     sync();
     expect(deckToolbar().lastElementChild).toBe(control());
     type('саске');
     expect(search).toHaveBeenLastCalledWith(deckToolbar(), 'саске');
-    expect(isInventorySearchMissing(document)).toBe(false);
   });
 
   it('leaves with the card list', () => {

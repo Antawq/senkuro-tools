@@ -10,7 +10,6 @@ import {
   forgetProfileBadge,
   handleOutsideClick,
   isTradeOpen,
-  profileBadgeMissing,
   removeProfileBadge,
   updateProfileBadge,
   WIDGET_ID,
@@ -181,9 +180,7 @@ describe('profile-dom', () => {
       document.documentElement.removeAttribute(APP_MOUNTED_ATTRIBUTE);
       await draw();
       expect(widget()).toBeNull();
-      expect(profileBadgeMissing()).toBe(false);
       document.documentElement.setAttribute(APP_MOUNTED_ATTRIBUTE, '');
-      expect(profileBadgeMissing()).toBe(true);
       await draw();
       expect(widget()).not.toBeNull();
     });
@@ -193,7 +190,6 @@ describe('profile-dom', () => {
       document.body.innerHTML = header;
       updateProfileBadge({ db, valuation: plain });
       expect(widget()).toBeNull();
-      expect(profileBadgeMissing()).toBe(true);
     });
 
     it('puts a count button next to the nickname and asks the site for nothing until it is clicked', async () => {
@@ -489,7 +485,6 @@ describe('profile-dom', () => {
         <div class="modal-content modal-content--trade"></div>
       `;
       expect(isTradeOpen()).toBe(true);
-      expect(profileBadgeMissing()).toBe(false);
       updateProfileBadge({ db, valuation: plain });
       expect(widget()).toBeNull();
       expect(fetchMock).not.toHaveBeenCalled();

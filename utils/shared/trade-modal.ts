@@ -1,6 +1,8 @@
-export const MODAL = '.modal-content--trade';
+import { TRADE_WINDOW, TRADE_WINDOW_TOOLBAR } from './site-places';
+
+export const MODAL = TRADE_WINDOW;
 export const HEADER = '.modal-trade__header';
-export const TOOLBAR = '.modal-trade__header-form';
+export const TOOLBAR = TRADE_WINDOW_TOOLBAR;
 export const PICKER = '.modal-trade__body';
 export const RESULTS_CLASS = 'modal-trade__body-result';
 export const CATALOG_STEP = 'из общего каталога';

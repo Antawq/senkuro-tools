@@ -1,5 +1,6 @@
 import type { FilterMemory, PlaceMemory } from '../shared/filter-memory';
 import type { FrameWait } from '../shared/frame-wait';
+import { LIST_TOOLBARS } from '../shared/site-places';
 import { MODAL } from '../shared/trade-modal';
 import { applyFilters, chooseSort, chooseTab, filterTriggerOf, flipDirection, readDirection, sortTriggerOf } from './site-controls';
 import { memoryPlaceOf } from './sort-places';
@@ -15,7 +16,6 @@ export interface MemoryRestore {
   sync: () => void;
 }
 
-const TOOLBARS = '.user-card__filters, .card-browse__form, .modal-trade__header-form';
 const DEFAULT_SORT = 'CREATED_AT';
 const PRICE_SORT = 'price';
 
@@ -62,7 +62,7 @@ export function createMemoryRestore(pageDocument: Document, memory: FilterMemory
   return {
     sync() {
       if (!host.isReady() || !memory.isLoaded()) return;
-      for (const toolbar of pageDocument.querySelectorAll(TOOLBARS)) {
+      for (const toolbar of pageDocument.querySelectorAll(LIST_TOOLBARS)) {
         const place = memoryPlaceOf(toolbar);
         if (!place || started.has(toolbar) || !hasControls(toolbar) || host.hasTouched(toolbar)) continue;
         started.add(toolbar);

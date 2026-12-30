@@ -4,9 +4,8 @@ import { fileURLToPath } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { MODAL_REFRESH_CLASS } from '../utils/trades/modal-refresh';
 import { installIntersectionObservers } from './helpers/intersection-observer';
-import { createShardSwitchWatcher, isPickerMutation, updateShardSwitches } from '../utils/trades/shard-switch';
+import { createShardSwitches, updateShardSwitches } from '../utils/trades/shard-switch';
 
 const stylesheet = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../assets/shard-switch.css'), 'utf8');
 
@@ -302,119 +301,19 @@ describe('updateShardSwitches', () => {
   });
 });
 
-describe('isPickerMutation', () => {
-  const record = (target: Node, addedNodes: Node[] = [], removedNodes: Node[] = []) => ({ target, addedNodes, removedNodes }) as unknown as MutationRecord;
-
-  it('is true for rows added to the list of the trade window', () => {
-    document.body.innerHTML = tradeModal('');
-    const list = document.querySelector('.modal-trade__body-result') as Element;
-    expect(isPickerMutation(record(list, [document.createElement('div')]))).toBe(true);
-  });
-
-  it('is true for a trade window that was just added to the page', () => {
-    document.body.innerHTML = tradeModal('');
-    expect(isPickerMutation(record(document.body, [document.querySelector('.modal-content--trade') as Element]))).toBe(true);
-  });
-
-  it('is false for the empty-view note being added or removed', () => {
-    document.body.innerHTML = tradeModal(row('shard'), false);
-    updateShardSwitches();
-    press('Карты');
-    const note = noteOf() as Element;
-    expect(isPickerMutation(record(picker(), [note]))).toBe(false);
-    expect(isPickerMutation(record(picker(), [], [note]))).toBe(false);
-  });
-
-  it('is false for the switch itself being added, removed or clicked', () => {
-    document.body.innerHTML = tradeModal(row('shard'));
-    updateShardSwitches();
-    const own = switchOf() as Element;
-    expect(isPickerMutation(record(picker(), [own]))).toBe(false);
-    expect(isPickerMutation(record(picker(), [], [own]))).toBe(false);
-    expect(isPickerMutation(record(own, [document.createElement('span')]))).toBe(false);
-  });
-
-  it('is false for the refresh button of the window being added or removed', () => {
-    document.body.innerHTML = tradeModal(row('shard'));
-    const own = document.createElement('button');
-    own.className = MODAL_REFRESH_CLASS;
-    expect(isPickerMutation(record(picker(), [own]))).toBe(false);
-    expect(isPickerMutation(record(picker(), [], [own]))).toBe(false);
-    expect(isPickerMutation(record(own, [document.createElement('span')]))).toBe(false);
-  });
-
-  it('is false for the price range control and its empty note being added, removed or relabelled', () => {
-    document.body.innerHTML = tradeModal(row('shard'));
-    for (const className of ['senkutools-price-filter', 'senkutools-price-filter__empty']) {
-      const own = document.createElement('div');
-      own.className = className;
-      expect(isPickerMutation(record(picker(), [own]))).toBe(false);
-      expect(isPickerMutation(record(picker(), [], [own]))).toBe(false);
-      expect(isPickerMutation(record(own, [document.createElement('span')]))).toBe(false);
-    }
-  });
-
-  it('is false for a change outside the trade window', () => {
-    document.body.innerHTML = tradeModal('') + '<div class="elsewhere"></div>';
-    expect(isPickerMutation(record(document.querySelector('.elsewhere') as Element, [document.createElement('div')]))).toBe(false);
-  });
-});
-
-describe('createShardSwitchWatcher', () => {
-  const watcherRig = () => {
-    const frames: (() => void)[] = [];
-    const nextFrame = vi.fn((run: () => void) => void frames.push(run));
-    const watcher = createShardSwitchWatcher({ nextFrame });
-    document.body.innerHTML = tradeModal(row('shard'));
-    const mutation = {
-      target: document.querySelector('.modal-trade__body-result'),
-      addedNodes: [document.createElement('div')],
-      removedNodes: [],
-    } as unknown as MutationRecord;
-    return { frames, nextFrame, watcher, mutation };
-  };
-
-  it('updates the switches in the next frame after a change in the trade window', () => {
-    const { frames, watcher, mutation } = watcherRig();
-    watcher.watch([mutation]);
-    expect(switchOf()).toBeNull();
-    frames.forEach((run) => run());
-    expect(switchOf()).not.toBeNull();
-  });
-
-  it('asks for one frame however many changes come before it', () => {
-    const { nextFrame, watcher, mutation } = watcherRig();
-    watcher.watch([mutation, mutation]);
-    watcher.watch([mutation]);
-    expect(nextFrame).toHaveBeenCalledTimes(1);
-  });
-
-  it('asks for nothing when no change is in the trade window', () => {
-    const { nextFrame, watcher } = watcherRig();
-    watcher.watch([{ target: document.body, addedNodes: [document.createElement('p')], removedNodes: [] } as unknown as MutationRecord]);
-    expect(nextFrame).not.toHaveBeenCalled();
-  });
-
-  it('can ask again once the frame has run', () => {
-    const { frames, nextFrame, watcher, mutation } = watcherRig();
-    watcher.watch([mutation]);
-    frames.splice(0).forEach((run) => run());
-    watcher.watch([mutation]);
-    expect(nextFrame).toHaveBeenCalledTimes(2);
-  });
-
+describe('createShardSwitches', () => {
   it('restores a shard view through applyView and reports user choices to onSelect', () => {
     const selected: string[] = [];
-    const watcher = createShardSwitchWatcher({ nextFrame: (run) => run(), onSelect: (_, view) => void selected.push(view) });
+    const switches = createShardSwitches((_, view) => void selected.push(view));
     document.body.innerHTML = tradeModal(row('card') + row('shard'));
     const toolbar = document.querySelector('.modal-trade__header-form') as Element;
-    watcher.applyView(toolbar, 'shards');
+    switches.applyView(toolbar, 'shards');
     expect(picker().getAttribute('data-senkutools-shard-view')).toBe('shards');
     expect(pressed()).toBe('Осколки');
     expect(selected).toEqual([]);
     press('Карты');
     expect(selected).toEqual(['cards']);
     const orphan = document.createElement('div');
-    expect(() => watcher.applyView(orphan, 'cards')).not.toThrow();
+    expect(() => switches.applyView(orphan, 'cards')).not.toThrow();
   });
 });

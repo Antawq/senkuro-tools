@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { APP_MOUNTED_ATTRIBUTE } from '../utils/shared/app-mounted';
 import type { RefreshOutcome } from '../utils/shared/refresh-signal';
-import { REFRESH_BUTTON_ID, isRefreshButtonMissing, syncRefreshButton, type RefreshHost } from '../utils/profile/inventory-refresh';
+import { REFRESH_BUTTON_ID, syncRefreshButton, type RefreshHost } from '../utils/profile/inventory-refresh';
 
 const CARDS_HEADER_HTML =
   '<header class="back"><a href="/users/phaivroh" class="router-link-active"></a><h2 class="caption">Все карточки</h2><div class="back-actions"><div class="user-card__filters"><button id="direction" class="button button--secondary button--icon"></button><div class="v-popper"></div></div></div></header>';
@@ -140,12 +140,11 @@ describe('the button', () => {
     expect(document.querySelectorAll(`#${REFRESH_BUTTON_ID}`)).toHaveLength(1);
   });
 
-  it('is not made when the site has no title in the header, and is not asked for', () => {
+  it('is not made when the site has no title in the header', () => {
     openPage('/users/phaivroh/cards');
     findCardsTitle().remove();
     syncRefreshButton(createRig().host);
     expect(findRefreshButton()).toBeNull();
-    expect(isRefreshButtonMissing()).toBe(false);
   });
 
   it('goes after the title of its own header, not after any other title on the page', () => {
@@ -161,7 +160,6 @@ describe('the button', () => {
     document.body.innerHTML = '<div class="user-card__filters"></div>';
     syncRefreshButton(createRig().host);
     expect(findRefreshButton()).toBeNull();
-    expect(isRefreshButtonMissing()).toBe(false);
   });
 
   it('is there for the cards address with a closing slash too', () => {
@@ -178,16 +176,14 @@ describe('the button', () => {
 });
 
 describe('before the page has been taken over by the app', () => {
-  it('puts nothing into the page, and does not call for it, until the app is mounted', () => {
+  it('puts nothing into the page until the app is mounted', () => {
     openPage('/users/phaivroh/cards');
     setAppMounted(false);
     const { host } = createRig();
     syncRefreshButton(host);
     expect(findRefreshButton()).toBeNull();
     expect(findFilterBar().children).toHaveLength(2);
-    expect(isRefreshButtonMissing()).toBe(false);
     setAppMounted(true);
-    expect(isRefreshButtonMissing()).toBe(true);
     syncRefreshButton(host);
     expect(findCardsTitle().nextElementSibling).toBe(findRefreshButton());
   });
@@ -200,19 +196,6 @@ describe('before the page has been taken over by the app', () => {
     window.history.pushState({}, '', '/users/phaivroh');
     syncRefreshButton(host);
     expect(findRefreshButton()).toBeNull();
-  });
-});
-
-describe('isRefreshButtonMissing', () => {
-  it('says so only on the cards page with its bar and no button', () => {
-    openPage('/users/phaivroh/cards');
-    expect(isRefreshButtonMissing()).toBe(true);
-    syncRefreshButton(createRig().host);
-    expect(isRefreshButtonMissing()).toBe(false);
-    openPage('/users/phaivroh');
-    expect(isRefreshButtonMissing()).toBe(false);
-    openPage('/users/phaivroh/cards', false);
-    expect(isRefreshButtonMissing()).toBe(false);
   });
 });
 

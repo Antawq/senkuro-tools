@@ -1,0 +1,9 @@
+export const USER_CARD_FILTERS = '.user-card__filters';
+export const CARD_GRID = '.user-cards-grid';
+export const DECK_TOOLBAR = '.card-browse__form';
+export const DECK_RESULTS = '.card-browse__cnt-result';
+export const WINDOW = '.modal-content';
+export const TRADE_WINDOW = `${WINDOW}--trade`;
+export const TRADE_WINDOW_TOOLBAR = '.modal-trade__header-form';
+export const LIST_TOOLBARS = [USER_CARD_FILTERS, DECK_TOOLBAR, TRADE_WINDOW_TOOLBAR].join(', ');
+export const CATALOG = '.catalog-cnt';

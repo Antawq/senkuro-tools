@@ -11,7 +11,7 @@ import { createPriceLookup, listOrders } from './price-order';
 import { rangeKeyOf, readRange, writeRange, type PriceRange } from './price-range';
 import { RANGE_TEXT, rangeLabelOf, removeRangeControl, syncRangeControl } from './range-control';
 import { EMPTY_LIST_TEXT, syncEmptyNote } from './range-note';
-import { DIRECTION_ASCENDING, MENU, MENU_ITEM, MODE_ATTRIBUTE, OWN_ITEM, PRICE_MODE, SEARCH_STATE_ATTRIBUTE, WATCHED_AREAS } from './sort-dom';
+import { DIRECTION_ASCENDING, MENU, MENU_ITEM, MODE_ATTRIBUTE, OWN_ITEM, PRICE_MODE, SEARCH_STATE_ATTRIBUTE } from './sort-dom';
 import { cardsOf, clearOrder, markState, orderCards } from './sort-grid';
 import { decorateMenu, isPriceMode, reflectLabel } from './sort-menu';
 import { findClickedPlace, findMenuPlace, findPlaces, type ClickedPlace, type SortPlace } from './sort-places';
@@ -51,16 +51,6 @@ export interface PriceSort {
   handleClick: (event: Event) => void;
   handleState: (event: Event) => void;
   handleRows: (event: Event) => void;
-}
-
-const isInWatchedArea = (node: Node): boolean => node instanceof Element && (node.matches(WATCHED_AREAS) || node.querySelector(WATCHED_AREAS) !== null);
-
-export function hasSortMutation(mutations: Iterable<MutationRecord>): boolean {
-  for (const { target, addedNodes, removedNodes } of mutations) {
-    const targetElement = target instanceof Element ? target : target.parentElement;
-    if (targetElement?.closest(WATCHED_AREAS) || [...addedNodes, ...removedNodes].some(isInWatchedArea)) return true;
-  }
-  return false;
 }
 
 const percentOf = (loaded: number, total: number | null): number | null => (total ? Math.min(PERCENT, Math.floor((loaded * PERCENT) / total)) : null);

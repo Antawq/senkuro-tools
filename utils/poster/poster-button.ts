@@ -1,11 +1,12 @@
 import { isAppMounted } from '../shared/app-mounted';
 import { CARD_ROW_CLASS } from '../shared/cards';
 import { SITE_ICON_BUTTON, element } from '../shared/dom';
+import { CARD_GRID, USER_CARD_FILTERS } from '../shared/site-places';
 import { posterIcon } from '../shared/svg';
 import { createToolbarControls, type ToolbarControl } from '../shared/toolbar-controls';
 import { createPanelShell, setPanelOpen } from '../shared/toolbar-panel';
-import { USER_CARD_FILTERS } from '../shared/user-card-filters';
-import { canSelectCards, countSelectedRows, profileSlugOf, readSelectedCards, type SelectedCard } from './poster-cards';
+import { cardsPageSlugOf } from '../shared/user-address';
+import { canSelectCards, countSelectedRows, readSelectedCards, type SelectedCard } from './poster-cards';
 
 export const POSTER_BUTTON_TEXT = {
   label: 'Постер',
@@ -19,8 +20,6 @@ const PANEL_CLASS = 'senkutools-poster__panel';
 const HINT_CLASS = 'senkutools-poster__hint';
 const SITE_APPLIED = 'button--chip';
 const SITE_MENU = 'dropdown-menu dropdown-menu--md';
-const CARDS_PATH = /^\/users\/[^/?#]+\/cards\/?$/;
-const GRID = '.user-cards-grid';
 const CARD_ROW = `:scope > .${CARD_ROW_CLASS}:not(.${CARD_ROW_CLASS}--shard)`;
 const SHARD_ROW = `:scope > .${CARD_ROW_CLASS}.${CARD_ROW_CLASS}--shard`;
 const USER_ACTIONS_ID = 'user-actions';
@@ -50,8 +49,6 @@ const controls = createToolbarControls<PosterControl>();
 let placedToolbar: Element | null = null;
 let selectionWatch: SelectionWatch | null = null;
 
-const cardsSlugOf = (pathname: string): string | null => (CARDS_PATH.test(pathname) ? profileSlugOf(pathname) : null);
-
 const findOwnControl = (toolbar: Element): HTMLElement | null => toolbar.querySelector<HTMLElement>(`:scope > .${POSTER_CONTROL_CLASS}`);
 
 function syncSelection(control: PosterControl, pageDocument: Document): SelectedCard[] {
@@ -61,7 +58,7 @@ function syncSelection(control: PosterControl, pageDocument: Document): Selected
     control.shards = [];
   }
   control.hadUserActions = hasUserActions;
-  const grid = pageDocument.querySelector(GRID);
+  const grid = pageDocument.querySelector(CARD_GRID);
   const hasCardRows = Boolean(grid?.querySelector(CARD_ROW));
   const hasShardRows = Boolean(grid?.querySelector(SHARD_ROW));
   const current = readSelectedCards(pageDocument);
@@ -121,7 +118,7 @@ function stopWatchingSelection(): void {
 
 function watchSelection(control: PosterControl, pageDocument: Document): void {
   syncSelection(control, pageDocument);
-  const grid = pageDocument.querySelector(GRID);
+  const grid = pageDocument.querySelector(CARD_GRID);
   if (!grid) return stopWatchingSelection();
   if (selectionWatch?.grid === grid && selectionWatch.control === control) return;
   stopWatchingSelection();
@@ -137,7 +134,7 @@ function removePlacedControl(): void {
 }
 
 function findPlace(pageDocument: Document): { toolbar: Element; slug: string } | null {
-  const slug = cardsSlugOf(pageDocument.location.pathname);
+  const slug = cardsPageSlugOf(pageDocument.location.pathname);
   const toolbar = pageDocument.querySelector(USER_CARD_FILTERS);
   return slug !== null && toolbar !== null && canSelectCards(toolbar) && isAppMounted(pageDocument) ? { toolbar, slug } : null;
 }
@@ -155,8 +152,3 @@ export function syncPosterButton(pageDocument: Document, host: PosterButtonHost)
   placedToolbar = toolbar;
   watchSelection(control, pageDocument);
 }
-
-export const isPosterButtonMissing = (pageDocument: Document): boolean => {
-  const place = findPlace(pageDocument);
-  return place !== null && findOwnControl(place.toolbar) === null;
-};

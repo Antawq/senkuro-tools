@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { RESET_CLASS, RESET_TEXT, isCatalogResetStale, syncCatalogReset } from '../utils/catalog/catalog-reset';
+import { RESET_CLASS, RESET_TEXT, syncCatalogReset } from '../utils/catalog/catalog-reset';
 import { APP_MOUNTED_ATTRIBUTE } from '../utils/shared/app-mounted';
 
 const catalog = ({ isDirty, isEmpty }: { isDirty: boolean; isEmpty: boolean }) => `
@@ -72,13 +72,13 @@ describe('syncCatalogReset', () => {
   });
 });
 
-describe('isCatalogResetStale', () => {
-  it('asks for a render when the drawn reset no longer matches the filter state', () => {
+describe('a reset that is drawn already', () => {
+  it('goes once the filter is empty again', () => {
     open('/browse/manga/genres/action', { isDirty: true, isEmpty: false });
-    expect(isCatalogResetStale(document)).toBe(true);
     syncCatalogReset(document);
-    expect(isCatalogResetStale(document)).toBe(false);
+    expect(ownButtons()).toHaveLength(1);
     document.querySelector('.catalog-filter__header button')?.classList.remove('button--chip');
-    expect(isCatalogResetStale(document)).toBe(true);
+    syncCatalogReset(document);
+    expect(ownButtons()).toHaveLength(0);
   });
 });

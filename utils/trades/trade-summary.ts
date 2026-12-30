@@ -1,8 +1,5 @@
-import { BADGE_OWN_NODES } from '../shared/badge-nodes';
 import type { Database } from '../shared/database';
 import { element } from '../shared/dom';
-import { MODAL_FILTER_NODES } from '../shared/modal-filter-nodes';
-import { PRICE_FILTER_NODES } from '../shared/price-filter-nodes';
 import { chevronIcon } from '../shared/svg';
 import {
   F_UNIT,
@@ -21,10 +18,8 @@ import {
   type Valuation,
   type Verdict,
 } from '../shared/trade-value';
-import { MODAL_REFRESH_CLASS } from './modal-refresh';
-import { createMutationFilter } from './mutation-watcher';
 import type { TradeStore } from './trade-capture';
-import { TRADE_PLACES, readTradePlaces, type Column, type Place, type Role } from './trade-dom';
+import { readTradePlaces, type Column, type Place, type Role } from './trade-dom';
 import { totalOf } from './trade-match';
 
 const SUMMARY = 'senkuro-trade-summary';
@@ -262,8 +257,3 @@ export function updateTradeSummaries(db: Database, settings: SummarySettings, st
     render(place, viewOf(caption, columns, db, settings), nextOrder);
   }
 }
-
-export const isTradeMutation = createMutationFilter(
-  TRADE_PLACES,
-  `.${SUMMARY}, .${MODAL_REFRESH_CLASS}, ${PRICE_FILTER_NODES}, ${MODAL_FILTER_NODES}, ${BADGE_OWN_NODES}`
-);

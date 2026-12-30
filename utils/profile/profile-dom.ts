@@ -3,7 +3,8 @@ import type { Database } from '../shared/database';
 import { element } from '../shared/dom';
 import { chevronIcon, refreshIcon } from '../shared/svg';
 import { R_RANK, UNKNOWN_LEGEND, UNKNOWN_MARK, type Valuation } from '../shared/trade-value';
-import { calculateProfileValue, extractProfileSlug, fetchProfileCards, fetchProfileUser, type ProfileValueSummary } from './profile-cards';
+import { profileSlugOf } from '../shared/user-address';
+import { calculateProfileValue, fetchProfileCards, fetchProfileUser, type ProfileValueSummary } from './profile-cards';
 import { forgetCollection, readCollection, saveCollection, warnStoreFailure, type Collection } from './profile-store';
 
 export const WIDGET_ID = 'senkuro-profile-card-value';
@@ -46,6 +47,8 @@ const NICKNAME_HOSTS: [string, (host: Element, el: HTMLElement) => void][] = [
   ['.nav-mobile__left', (host, el) => host.append(el)],
   ['.client-panel__info', (host, el) => host.prepend(el)],
 ];
+
+export const NICKNAME_PLACES = [NICKNAME_HEADING, ...NICKNAME_HOSTS.map(([selector]) => selector)].join(', ');
 
 export interface ProfileBadgeDeps {
   db: Database;
@@ -162,9 +165,6 @@ export function removeProfileBadge(): void {
   document.getElementById(WIDGET_ID)?.remove();
   known.clear();
 }
-
-export const profileBadgeMissing = (): boolean =>
-  !isTradeOpen() && isAppMounted(document) && Boolean(extractProfileSlug(window.location.pathname) && !document.getElementById(WIDGET_ID));
 
 function triggerOf(widget: HTMLElement): HTMLButtonElement {
   const existing = [...widget.children].find((child): child is HTMLButtonElement => child instanceof HTMLButtonElement && child.classList.contains(TRIGGER));
@@ -363,7 +363,7 @@ export function updateProfileBadge(deps: ProfileBadgeDeps): void {
     pauseCount(deps);
     return;
   }
-  const slug = extractProfileSlug(window.location.pathname);
+  const slug = profileSlugOf(window.location.pathname);
   if (!slug) {
     removeProfileBadge();
     return;

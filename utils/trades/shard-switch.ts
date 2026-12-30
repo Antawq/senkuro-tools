@@ -1,12 +1,7 @@
-import { BADGE_OWN_NODES } from '../shared/badge-nodes';
 import { CARD_ROW_CLASS } from '../shared/cards';
 import { SITE_SEGMENT, SITE_SEGMENT_CONTENT, SITE_SEGMENT_INNER, SITE_TAB, SITE_TAB_ACTIVE, childWithClass, element, writeAttribute } from '../shared/dom';
 import { isListComplete, retriggerPaging } from '../shared/paging-sentinel';
-import { MODAL_FILTER_NODES } from '../shared/modal-filter-nodes';
-import { PRICE_FILTER_NODES } from '../shared/price-filter-nodes';
 import { CATALOG_STEP, HEADER, MODAL, PICKER, RESULTS_CLASS } from '../shared/trade-modal';
-import { MODAL_REFRESH_CLASS } from './modal-refresh';
-import { createFrameWatcher, createMutationFilter } from './mutation-watcher';
 
 const SHARD_ROW = '.card-collect-preview--shard';
 const WINDOWS_WITHOUT_SHARDS = ['для переплавки', 'для раскола', CATALOG_STEP];
@@ -14,7 +9,6 @@ const WINDOWS_WITHOUT_SHARDS = ['для переплавки', 'для раск�
 const SWITCH = 'senkutools-shard-switch';
 const SWITCH_BUTTON = `${SWITCH}__button`;
 export const SHARD_NOTE_CLASS = `${SWITCH}__empty`;
-const OWN_NODES = `.${SWITCH}, .${SHARD_NOTE_CLASS}, .${MODAL_REFRESH_CLASS}, ${PRICE_FILTER_NODES}, ${MODAL_FILTER_NODES}, ${BADGE_OWN_NODES}`;
 export const SHARD_VIEW_ATTRIBUTE = 'data-senkutools-shard-view';
 const GROUP_LABEL = 'Что показывать';
 
@@ -29,11 +23,6 @@ const EMPTY_TEXTS: Record<ShardView, string | null> = { all: null, cards: 'Не�
 const viewsByModal = new WeakMap<Element, ShardView>();
 
 export type ShardSelect = (modal: Element, view: ShardView) => void;
-
-interface ShardSwitchHost {
-  nextFrame: (run: () => void) => void;
-  onSelect?: ShardSelect;
-}
 
 const markActive = (shardSwitch: Element, view: ShardView) => {
   for (const button of shardSwitch.querySelectorAll<HTMLButtonElement>(`.${SWITCH_BUTTON}`)) {
@@ -138,9 +127,7 @@ export function applyShardView(toolbar: Element, view: ShardView, onSelect?: Sha
   for (const picker of modal.querySelectorAll<HTMLElement>(PICKER)) syncPicker(modal, picker, onSelect);
 }
 
-export const isPickerMutation = createMutationFilter(MODAL, OWN_NODES);
-
-export const createShardSwitchWatcher = ({ nextFrame, onSelect }: ShardSwitchHost) => ({
-  ...createFrameWatcher(isPickerMutation, () => updateShardSwitches(document, onSelect), nextFrame),
+export const createShardSwitches = (onSelect: ShardSelect) => ({
+  sync: () => updateShardSwitches(document, onSelect),
   applyView: (toolbar: Element, view: ShardView) => applyShardView(toolbar, view, onSelect),
 });

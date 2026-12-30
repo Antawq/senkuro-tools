@@ -1,7 +1,6 @@
 import type { Database } from '../shared/database';
 import { execute, type Transport } from '../shared/graphql';
 import { F_UNIT, formatAmount, formatByRank, formatShardsByRank, formatUnpriced, valueSide, type Valuation } from '../shared/trade-value';
-import { decodeSafely } from '../shared/uri';
 import { fetchUserCards, type FetchOptions, type UserCard } from './user-cards';
 
 export interface ProfileValueSummary {
@@ -15,8 +14,6 @@ export interface ProfileValueSummary {
 }
 
 const USER_BY_SLUG = 'query User($slug: String!) { user(slug: $slug) { id name } }';
-const PROFILE_PATH = /^\/users\/([^/?#]+)/;
-const RESERVED_PATHS = ['settings', 'notifications', 'card-trades'];
 
 interface UserData {
   user?: { id?: string; name?: string | null } | null;
@@ -47,12 +44,4 @@ export function calculateProfileValue(cards: UserCard[], db: Database, valuation
     totalCards: sumQuantity(whole),
     totalShards: sumQuantity(shards),
   };
-}
-
-export function extractProfileSlug(pathname: string): string | null {
-  const match = PROFILE_PATH.exec(pathname);
-  if (!match) return null;
-  const raw = decodeSafely(match[1] || '').trim();
-  if (!raw || RESERVED_PATHS.includes(raw)) return null;
-  return raw;
 }

@@ -1,4 +1,5 @@
 import type { FilterMemory, MemoryPlace, PlaceMemory } from '../shared/filter-memory';
+import { LIST_TOOLBARS, USER_CARD_FILTERS } from '../shared/site-places';
 import { MENU, MENU_ITEM } from './sort-dom';
 import { FILTER_BODY, directionButtonOf, isResetClick, readDirection, readDropdown, readTab } from './site-controls';
 import { findClickedPlace, memoryPlaceOf } from './sort-places';
@@ -21,10 +22,8 @@ interface MemoryCaptureState {
 }
 
 const FILTER_TRIGGERS = '[aria-describedby="trade-filter"][data-popper-shown], [aria-describedby="cards-browse-filter"][data-popper-shown]';
-const TOOLBARS = '.user-card__filters, .card-browse__form, .modal-trade__header-form';
 const TAB = '.tabs-tab';
 const TAB_AREA = 'section';
-const GRID_TOOLBAR = '.user-card__filters';
 
 function note(capture: MemoryCaptureState, toolbar: Element, read: (place: MemoryPlace) => Partial<PlaceMemory>): void {
   capture.touched.add(toolbar);
@@ -44,7 +43,7 @@ function captureSort(capture: MemoryCaptureState, target: Element): void {
 }
 
 function captureDirection(capture: MemoryCaptureState, target: Element): void {
-  const toolbar = target.closest(TOOLBARS);
+  const toolbar = target.closest(LIST_TOOLBARS);
   const button = target.closest('button');
   if (!toolbar || !button || directionButtonOf(toolbar) !== button) return;
   note(capture, toolbar, () => ({ direction: readDirection(toolbar) }));
@@ -65,7 +64,7 @@ function readFilterPatch(capture: MemoryCaptureState, place: MemoryPlace, isRese
 
 function captureFilters(capture: MemoryCaptureState, target: Element): void {
   if (!target.closest('#trade-filter, #cards-browse-filter')) return;
-  const toolbar = capture.pageDocument.querySelector(FILTER_TRIGGERS)?.closest(TOOLBARS);
+  const toolbar = capture.pageDocument.querySelector(FILTER_TRIGGERS)?.closest(LIST_TOOLBARS);
   if (!toolbar || target.closest('button')?.matches('.dropdown-filter__actions button:last-child')) return;
   const isReset = isResetClick(target);
   note(capture, toolbar, (place) => readFilterPatch(capture, place, isReset));
@@ -73,7 +72,7 @@ function captureFilters(capture: MemoryCaptureState, target: Element): void {
 
 function captureTab(capture: MemoryCaptureState, target: Element): void {
   const tab = target.closest(TAB);
-  const toolbar = tab?.closest(TAB_AREA)?.querySelector(GRID_TOOLBAR);
+  const toolbar = tab?.closest(TAB_AREA)?.querySelector(USER_CARD_FILTERS);
   if (!tab || !toolbar) return;
   note(capture, toolbar, () => ({ tab: readTab(toolbar) }));
 }
@@ -83,7 +82,7 @@ export function createMemoryCapture(pageDocument: Document, memory: FilterMemory
   return {
     handleClick(event) {
       if (!event.isTrusted || !(event.target instanceof Element)) return;
-      const toolbar = event.target.closest(TOOLBARS);
+      const toolbar = event.target.closest(LIST_TOOLBARS);
       if (toolbar) capture.touched.add(toolbar);
       captureSort(capture, event.target);
       captureDirection(capture, event.target);

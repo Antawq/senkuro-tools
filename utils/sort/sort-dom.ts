@@ -1,6 +1,3 @@
-import { HEADER, RESULTS_CLASS, TOOLBAR } from '../shared/trade-modal';
-import { DECK_RESULTS, DECK_TOOLBAR, USER_CARD_FILTERS } from '../shared/user-card-filters';
-export const GRID = '.user-cards-grid';
 export const CARD = '.user-card';
 export const DECK = '.card-browse';
 const MENU_ID = 'cards-browse-order';
@@ -11,7 +8,6 @@ export const OWN_ITEM_ATTRIBUTE = 'data-senkutools-sort-item';
 export const OWN_ITEM = `[${OWN_ITEM_ATTRIBUTE}]`;
 export const TRIGGER = ':scope > .v-popper > button';
 export const DIRECTION_ASCENDING = ':scope > button.cards-cnt__nav-filter--asc';
-export const WATCHED_AREAS = [GRID, USER_CARD_FILTERS, `#${MENU_ID}`, DECK_TOOLBAR, DECK_RESULTS, HEADER, TOOLBAR, `.${RESULTS_CLASS}`].join(', ');
 
 export const MODE_ATTRIBUTE = 'data-senkutools-sort';
 export const STATE_ATTRIBUTE = 'data-senkutools-sort-state';

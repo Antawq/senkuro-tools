@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { APP_MOUNTED_ATTRIBUTE } from '../utils/shared/app-mounted';
 import type { SelectedCard } from '../utils/poster/poster-cards';
-import { POSTER_BUTTON_TEXT, POSTER_CONTROL_CLASS, isPosterButtonMissing, syncPosterButton, type PosterButtonHost } from '../utils/poster/poster-button';
+import { POSTER_BUTTON_TEXT, POSTER_CONTROL_CLASS, syncPosterButton, type PosterButtonHost } from '../utils/poster/poster-button';
 
 const FRONT = '<div class="card-collect__front"><img class="card-collect__img" alt="Card"></div>';
 
@@ -109,7 +109,6 @@ describe('syncPosterButton', () => {
     openPage('/users/other/cards', rowOf('alpha-s'), false);
     syncPosterButton(document, rig.host);
     expect(controls()).toHaveLength(0);
-    expect(isPosterButtonMissing(document)).toBe(false);
   });
 
   it('draws nothing before the app is mounted and draws it after', () => {
@@ -118,10 +117,8 @@ describe('syncPosterButton', () => {
     syncPosterButton(document, rig.host);
     expect(controls()).toHaveLength(0);
     setMounted(true);
-    expect(isPosterButtonMissing(document)).toBe(true);
     syncPosterButton(document, rig.host);
     expect(controls()).toHaveLength(1);
-    expect(isPosterButtonMissing(document)).toBe(false);
   });
 
   it.each(['/users/sena', '/users/sena/trades', '/cards/alpha-s', '/users/settings/cards'])('draws nothing on %s', (path) => {

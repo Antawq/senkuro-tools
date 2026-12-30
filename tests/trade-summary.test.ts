@@ -7,8 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '../utils/shared/database';
 import { DEFAULT_SETTINGS } from '../utils/shared/settings';
 import { REPLAY_EVENT, createTradeStore, type Trade, type TradeStore } from '../utils/trades/trade-capture';
-import { MODAL_REFRESH_CLASS } from '../utils/trades/modal-refresh';
-import { isTradeMutation, updateTradeSummaries } from '../utils/trades/trade-summary';
+import { updateTradeSummaries } from '../utils/trades/trade-summary';
 
 const db: Database = {
   's-card': { price: 1.25, name: '', rank: 'S' },
@@ -791,7 +790,7 @@ describe('trade lists outside the modal', () => {
   });
 });
 
-describe('isTradeMutation', () => {
+describe('a second pass', () => {
   const recordsOf = (act: () => void) => {
     const observer = new MutationObserver(() => undefined);
     observer.observe(document.body, { childList: true, subtree: true, characterData: true });
@@ -810,54 +809,7 @@ describe('isTradeMutation', () => {
     return el;
   };
 
-  it('notices a fast trade card drawn into a list', () => {
-    const list = document.createElement('div');
-    document.body.append(list);
-    expect(recordsOf(() => list.append(fastTrade())).some(isTradeMutation)).toBe(true);
-  });
-
-  it('notices a trade window that opens', () => {
-    expect(recordsOf(() => modal('Прими решение обмена', reviewFooter)).some(isTradeMutation)).toBe(true);
-  });
-
-  it('notices new counters on a notification, which draws no cards', () => {
-    const el = document.createElement('div');
-    el.className = 'card-notif';
-    el.innerHTML = '<div class="card-notif__info"><div class="card-notif__info-hint">Получишь 4 • Отдашь 5</div></div>';
-    document.body.append(el);
-    const hint = (el.querySelector('.card-notif__info-hint') as HTMLElement).firstChild as Text;
-    expect(recordsOf(() => (hint.data = 'Получишь 2 • Отдашь 1')).some(isTradeMutation)).toBe(true);
-  });
-
-  it('ignores the refresh button the extension adds to the list toolbar of a trade window', () => {
-    modal('Выбери до 50 карт, которые готов отдать взамен', '<div class="modal-trade__body"><div class="modal-trade__header-form"></div></div>');
-    const toolbar = document.querySelector('.modal-trade__header-form') as Element;
-    expect(
-      recordsOf(() => {
-        const own = document.createElement('button');
-        own.className = MODAL_REFRESH_CLASS;
-        toolbar.append(own);
-      }).some(isTradeMutation)
-    ).toBe(false);
-  });
-
-  it('ignores the price range control the extension adds to the list toolbar of a trade window, and its label changing', () => {
-    modal('Выбери до 50 карт, которые готов отдать взамен', '<div class="modal-trade__body"><div class="modal-trade__header-form"></div></div>');
-    const toolbar = document.querySelector('.modal-trade__header-form') as Element;
-    const own = document.createElement('div');
-    own.className = 'senkutools-price-filter';
-    own.append(document.createElement('span'));
-    expect(recordsOf(() => toolbar.append(own)).some(isTradeMutation)).toBe(false);
-    expect(recordsOf(() => (own.firstElementChild!.textContent = 'Цена 40%')).some(isTradeMutation)).toBe(false);
-  });
-
-  it('ignores cards drawn anywhere else', () => {
-    const list = document.createElement('div');
-    document.body.append(list);
-    expect(recordsOf(() => (list.innerHTML = card('s-card'))).some(isTradeMutation)).toBe(false);
-  });
-
-  it('ignores the summaries it draws itself, so a second pass changes nothing', () => {
+  it('changes nothing', () => {
     store.add({
       items: [
         {
@@ -872,9 +824,8 @@ describe('isTradeMutation', () => {
     });
     const el = fastTrade();
     document.body.append(el);
-    const first = recordsOf(() => updateTradeSummaries(db, settings, store));
+    updateTradeSummaries(db, settings, store);
     expect(summaryOf(el)).not.toBeNull();
-    expect(first.some(isTradeMutation)).toBe(false);
     expect(recordsOf(() => updateTradeSummaries(db, settings, store))).toEqual([]);
   });
 });

@@ -1,4 +1,4 @@
-import { MODAL_CONTENT_SELECTOR } from '../shared/modal-selectors';
+import { WINDOW } from '../shared/site-places';
 import {
   ACTIVE_ROW_CLASS,
   ACTIVE_TAB,
@@ -202,7 +202,7 @@ export function createSearchKeys(pageDocument: Document, { runAfter, isContextVa
       if (isOpenKey(event)) {
         const opener = pageDocument.querySelector<HTMLElement>(OPEN_BUTTON);
         if (event.target instanceof Element && event.target.closest(EDITABLE)) return;
-        if (!opener || pageDocument.querySelector(MODAL_CONTENT_SELECTOR)) return;
+        if (!opener || pageDocument.querySelector(WINDOW)) return;
         consumeEvent(event);
         opener.click();
         return;
