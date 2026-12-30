@@ -385,7 +385,7 @@ describe('buttons', () => {
     await openReady(rig);
     press('copy');
     await settle();
-    expect(rig.copyImage).toHaveBeenCalledWith(expect.objectContaining({ type: 'image/png' }));
+    expect(rig.copyImage).toHaveBeenCalledWith(expect.objectContaining({ type: 'image/png' }), 'senkutools-poster-sena.png');
     expect(rig.encode).not.toHaveBeenCalled();
   });
 
@@ -400,6 +400,28 @@ describe('buttons', () => {
     await settle();
     expect(note()).toContain(POSTER_TEXT.copyFailed);
     expect(note()).not.toContain(POSTER_TEXT.copied);
+  });
+
+  it('clears the copy note when copy falls back to the system share sheet or is cancelled', async () => {
+    const rig = createRig();
+    await openReady(rig);
+    rig.copyImage.mockResolvedValueOnce('shared');
+    press('copy');
+    await settle();
+    expect(note()).toBe('');
+    rig.copyImage.mockResolvedValueOnce('cancelled');
+    press('copy');
+    await settle();
+    expect(note()).toBe('');
+  });
+
+  it('tells a touch user to long-press the preview when image copy fails', async () => {
+    const rig = createRig({ isTouch: true });
+    await openReady(rig);
+    rig.copyImage.mockRejectedValueOnce(new Error('denied'));
+    press('copy');
+    await settle();
+    expect(note()).toContain(POSTER_TEXT.copyTouchHint);
   });
 
   it('clears the copy note when the poster is rendered again', async () => {

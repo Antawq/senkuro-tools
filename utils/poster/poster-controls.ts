@@ -22,6 +22,7 @@ export const POSTER_TEXT = {
   loading: 'Загружаю карты',
   copied: 'Скопировано',
   copyFailed: 'Не удалось скопировать',
+  copyTouchHint: 'Зажмите картинку выше, чтобы скопировать',
   artFailed: 'Не удалось получить картинки карт',
   renderFailed: 'Не удалось собрать картинку',
   archiveFailed: 'Не удалось собрать архив',

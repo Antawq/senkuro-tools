@@ -49,21 +49,42 @@ describe('downloadBlob', () => {
 describe('copyImageBlob', () => {
   it('writes one clipboard item keyed by the type of the blob', async () => {
     class FakeClipboardItem {
-      constructor(readonly items: Record<string, Blob>) {}
+      constructor(readonly entries: Record<string, Blob>) {}
     }
     const write = vi.fn(() => Promise.resolve());
     vi.stubGlobal('ClipboardItem', FakeClipboardItem);
     vi.stubGlobal('navigator', { clipboard: { write } });
     const blob = new Blob(['png'], { type: 'image/png' });
-    await copyImageBlob(blob);
-    const items = (write.mock.calls[0] as unknown as [FakeClipboardItem[]])[0];
-    expect(items).toHaveLength(1);
-    expect(items[0]?.items).toEqual({ 'image/png': blob });
+    expect(await copyImageBlob(blob)).toBe('copied');
+    const written = (write.mock.calls[0] as unknown as [FakeClipboardItem[]])[0];
+    expect(written).toHaveLength(1);
+    expect(written[0]?.entries).toEqual({ 'image/png': blob });
   });
 
-  it('passes the refusal on', async () => {
+  it('falls back to web file sharing when clipboard image writing fails and file sharing is supported', async () => {
+    const share = vi.fn(() => Promise.resolve());
+    const canShare = vi.fn(() => true);
     vi.stubGlobal('ClipboardItem', class {});
-    vi.stubGlobal('navigator', { clipboard: { write: () => Promise.reject(new Error('denied')) } });
+    vi.stubGlobal('navigator', { clipboard: { write: () => Promise.reject(new Error('denied')) }, canShare, share });
+    const blob = new Blob(['png'], { type: 'image/png' });
+    expect(await copyImageBlob(blob, 'senkutools-poster-sena.png')).toBe('shared');
+    expect(canShare).toHaveBeenCalledTimes(1);
+    expect(share).toHaveBeenCalledTimes(1);
+    const sharedFiles = ((share.mock.calls[0] as unknown as [{ files: File[] }])[0] ?? { files: [] }).files;
+    expect(sharedFiles).toHaveLength(1);
+    expect([sharedFiles[0]?.name, sharedFiles[0]?.type]).toEqual(['senkutools-poster-sena.png', 'image/png']);
+  });
+
+  it('treats a cancelled share sheet as cancelled rather than a failure', async () => {
+    const abortError = new DOMException('cancelled', 'AbortError');
+    vi.stubGlobal('ClipboardItem', undefined);
+    vi.stubGlobal('navigator', { canShare: () => true, share: () => Promise.reject(abortError) });
+    expect(await copyImageBlob(new Blob(['png'], { type: 'image/png' }))).toBe('cancelled');
+  });
+
+  it('passes the refusal on when neither clipboard image write nor file sharing can run', async () => {
+    vi.stubGlobal('ClipboardItem', class {});
+    vi.stubGlobal('navigator', { clipboard: { write: () => Promise.reject(new Error('denied')) }, canShare: () => false, share: vi.fn() });
     await expect(copyImageBlob(new Blob(['png'], { type: 'image/png' }))).rejects.toThrow('denied');
   });
 });

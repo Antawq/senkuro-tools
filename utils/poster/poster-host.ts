@@ -4,10 +4,14 @@ import type { Settings } from '../shared/settings';
 import { packArchive } from './poster-archive';
 import { fetchPosterArt, loadArtImage } from './poster-art';
 import type { PosterDialogHost } from './poster-dialog';
-import { encodePoster } from './poster-format';
+import { PNG_TYPE, encodePoster } from './poster-format';
 import { readPosterTheme, renderPoster } from './poster-render';
 
 const IMAGE_FETCH_OPTIONS = { cache: 'reload', credentials: 'omit' } as const;
+const DEFAULT_COPY_FILE_NAME = 'poster.png';
+const ABORT_ERROR_NAME = 'AbortError';
+
+export type CopyOutcome = 'copied' | 'shared' | 'cancelled';
 
 export interface PosterHostSources {
   pageDocument: Document;
@@ -15,6 +19,7 @@ export interface PosterHostSources {
   settings: Pick<Settings, 'commission'>;
   fetchNickname: PosterDialogHost['fetchNickname'];
   nextFrame: (run: () => void) => void;
+  isTouch?: boolean;
 }
 
 export function downloadBlob(pageDocument: Document, blob: Blob, fileName: string): void {
@@ -29,7 +34,39 @@ export function downloadBlob(pageDocument: Document, blob: Blob, fileName: strin
   URL.revokeObjectURL(url);
 }
 
-export const copyImageBlob = (blob: Blob): Promise<void> => navigator.clipboard.write([new ClipboardItem({ [blob.type]: blob })]);
+const isAbortError = (error: unknown): boolean => typeof error === 'object' && error !== null && (error as { name?: unknown }).name === ABORT_ERROR_NAME;
+
+async function writeClipboardImage(blob: Blob, mimeType: string): Promise<void> {
+  if (typeof ClipboardItem !== 'function' || typeof navigator.clipboard?.write !== 'function') {
+    throw new Error('clipboard image write unavailable');
+  }
+  await navigator.clipboard.write([new ClipboardItem({ [mimeType]: blob })]);
+}
+
+async function shareImageFile(blob: Blob, fileName: string, mimeType: string): Promise<CopyOutcome | null> {
+  if (typeof File !== 'function' || typeof navigator.canShare !== 'function' || typeof navigator.share !== 'function') return null;
+  const file = new File([blob], fileName, { type: mimeType });
+  if (!navigator.canShare({ files: [file] })) return null;
+  try {
+    await navigator.share({ files: [file] });
+    return 'shared';
+  } catch (error) {
+    if (isAbortError(error)) return 'cancelled';
+    throw error;
+  }
+}
+
+export async function copyImageBlob(blob: Blob, fileName = DEFAULT_COPY_FILE_NAME): Promise<CopyOutcome> {
+  const mimeType = blob.type || PNG_TYPE;
+  try {
+    await writeClipboardImage(blob, mimeType);
+    return 'copied';
+  } catch (clipboardError) {
+    const sharedOutcome = await shareImageFile(blob, fileName, mimeType);
+    if (sharedOutcome !== null) return sharedOutcome;
+    throw clipboardError;
+  }
+}
 
 function createCanvas(pageDocument: Document, width: number, height: number): HTMLCanvasElement {
   const canvas = pageDocument.createElement('canvas');
@@ -57,5 +94,6 @@ export function createPosterDialogHost(sources: PosterHostSources): PosterDialog
     nextFrame: sources.nextFrame,
     download: (blob, fileName) => downloadBlob(pageDocument, blob, fileName),
     copyImage: copyImageBlob,
+    isTouch: sources.isTouch ?? false,
   };
 }

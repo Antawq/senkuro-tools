@@ -6,6 +6,7 @@ import type { ArchiveEntry } from './poster-archive';
 import type { PosterArt } from './poster-art';
 import type { SelectedCard } from './poster-cards';
 import { extensionOf, type PosterFormat } from './poster-format';
+import type { CopyOutcome } from './poster-host';
 import { DIALOG_CLASS, POSTER_TEXT, archiveNameOf, createControls, fileNameOf, syncDialogControls, type DialogControls, type PageRef } from './poster-controls';
 import { splitIntoPages } from './poster-pages';
 import type { PosterContent } from './poster-render';
@@ -26,7 +27,8 @@ export interface PosterDialogHost {
   encode: (png: Blob, format: PosterFormat) => Promise<Blob>;
   nextFrame: (run: () => void) => void;
   download: (blob: Blob, fileName: string) => void;
-  copyImage: (blob: Blob) => Promise<void>;
+  copyImage: (blob: Blob, fileName: string) => Promise<CopyOutcome | void>;
+  isTouch?: boolean;
 }
 
 type NoteKind = 'status' | 'nickname' | 'render' | 'copy' | 'archive';
@@ -263,11 +265,12 @@ async function pressDownload(session: PosterSession): Promise<void> {
 
 async function pressCopy(session: PosterSession): Promise<void> {
   if (!session.blob) return;
+  const fileName = fileNameOf(session.profileSlug, pageRefOf(session, session.pageIndex));
   try {
-    await session.host.copyImage(session.blob);
-    setNote(session, 'copy', POSTER_TEXT.copied);
+    const outcome = (await session.host.copyImage(session.blob, fileName)) ?? 'copied';
+    setNote(session, 'copy', outcome === 'copied' ? POSTER_TEXT.copied : null);
   } catch {
-    setNote(session, 'copy', POSTER_TEXT.copyFailed);
+    setNote(session, 'copy', session.host.isTouch ? POSTER_TEXT.copyTouchHint : POSTER_TEXT.copyFailed);
   }
 }
 
