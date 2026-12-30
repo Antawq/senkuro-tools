@@ -4,7 +4,9 @@ import { fileURLToPath } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Database } from '../utils/shared/database';
+import { APP_MOUNTED_ATTRIBUTE } from '../utils/shared/app-mounted';
+import { PRICE_VIEW_ATTRIBUTE } from '../utils/shared/price-signal';
+import { GUARD_ATTRIBUTE, GUARD_READY } from '../utils/shared/refresh-signal';
 import { SITE_LOCK_PATH, type LockView } from '../utils/trades/lock-filter';
 import { createModalFiltersWatcher, isFilterMutation, syncModalFilters } from '../utils/trades/modal-filters';
 import { createModalRefreshWatcher, isModalMutation, syncModalRefreshButtons } from '../utils/trades/modal-refresh';
@@ -15,12 +17,6 @@ import { installIntersectionObservers } from './helpers/intersection-observer';
 
 const read = (name: string) => readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), `../assets/${name}`), 'utf8');
 const stylesheet = ['modal-filters.css', 'shard-switch.css'].map(read).join('\n');
-
-const database: Database = {
-  'wh-felicity-f': { price: 1.5, name: 'Фелисити', rank: 'F', manga: 'Охотник на ведьм' },
-  'tek-yulnia-f': { price: 1.25, name: 'Юльния', rank: 'F', manga: 'Рыцарь огня' },
-  'ych-elka-s': { price: 9, name: 'Ёлка', rank: 'S', manga: 'Зимняя сказка' },
-};
 
 interface RowSpec {
   slug: string;
@@ -57,8 +53,8 @@ const windowHtml = (step: keyof typeof STEPS = 'partner', rows: RowSpec[] = ROWS
     </div>
   </div>`;
 
-let currentDatabase: Database = database;
-const sync = () => syncModalFilters(document, () => currentDatabase);
+const search = vi.fn<(toolbar: Element, query: string) => void>();
+const sync = () => syncModalFilters(document, { search });
 
 const show = (step: keyof typeof STEPS = 'partner', rows: RowSpec[] = ROWS, hasSentinel = false) => {
   document.body.innerHTML = windowHtml(step, rows, hasSentinel);
@@ -106,8 +102,11 @@ const type = (text: string) => {
 let observers: ReturnType<typeof installIntersectionObservers>;
 
 beforeEach(() => {
-  currentDatabase = database;
+  search.mockClear();
   observers = installIntersectionObservers();
+  document.documentElement.setAttribute(APP_MOUNTED_ATTRIBUTE, '');
+  document.documentElement.setAttribute(GUARD_ATTRIBUTE, GUARD_READY);
+  document.documentElement.setAttribute(PRICE_VIEW_ATTRIBUTE, '2');
   document.head.innerHTML = `<style>${stylesheet}</style>`;
   document.body.innerHTML = '';
 });
@@ -150,7 +149,8 @@ describe('the controls of a trade window', () => {
     setStep('partner');
     expect(lockTrigger()?.classList.contains('button--chip')).toBe(true);
     expect(searchInput()?.value).toBe('фелисити');
-    expect(shownIds()).toEqual(['wh-felicity-f']);
+    expect(shownIds()).toEqual(['wh-felicity-f', 'ych-elka-s']);
+    expect(search).toHaveBeenLastCalledWith(toolbar(), 'фелисити');
   });
 
   it('keeps each window to its own choice', () => {
@@ -205,44 +205,20 @@ describe('the lock view on the partner step', () => {
 });
 
 describe('the search on a user cards step', () => {
-  it('hides the rows that do not match as the text is typed and shows them all when it is cleared', () => {
+  it('asks the list for what is typed and hides no row itself', () => {
     show('own');
     type('Ёлка');
-    expect(shownIds()).toEqual(['ych-elka-s']);
-    type('юльния');
-    expect(shownIds()).toEqual(['tek-yulnia-f']);
-    type('');
+    expect(search).toHaveBeenLastCalledWith(toolbar(), 'Ёлка');
     expect(hiddenIds()).toEqual([]);
-  });
-
-  it('matches a card the database lacks by the name the site shows', () => {
-    show('own');
-    type('новая');
-    expect(shownIds()).toEqual(['new-card-x']);
-  });
-
-  it('never matches the quantity text of a row', () => {
-    show('own');
-    type('карты');
-    expect(shownIds()).toEqual([]);
-  });
-
-  it('reads the database at the moment of the sync, so a database that arrives after the window uses it', () => {
-    currentDatabase = {};
-    show('own');
-    type('ведьм');
-    expect(shownIds()).toEqual([]);
-    currentDatabase = database;
-    sync();
-    expect(shownIds()).toEqual(['wh-felicity-f']);
+    type('');
+    expect(search).toHaveBeenLastCalledWith(toolbar(), '');
   });
 
   it('is cleared by the first Escape and closed by the second', () => {
     show('own');
     type('Ёлка');
-    const first = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
-    searchInput()?.dispatchEvent(first);
-    expect(hiddenIds()).toEqual([]);
+    searchInput()?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(search).toHaveBeenLastCalledWith(toolbar(), '');
     expect(searchInput()?.value).toBe('');
     expect((document.querySelector('.senkutools-modal-search__box') as HTMLElement).hidden).toBe(false);
     searchInput()?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
@@ -250,24 +226,37 @@ describe('the search on a user cards step', () => {
     expect(document.activeElement).toBe(searchTrigger());
   });
 
-  it('keeps the open field and the text when the site draws the toolbar and the list again', () => {
+  it('asks again for the text it holds when the site draws the toolbar anew', () => {
     show('own');
     type('Ёлка');
-    toolbar().replaceChildren(...toolbar().children);
+    const fresh = toolbar().cloneNode(false) as HTMLElement;
+    toolbar().replaceWith(fresh);
+    search.mockClear();
     sync();
     expect(searchInput()?.value).toBe('Ёлка');
-    expect(shownIds()).toEqual(['ych-elka-s']);
+    expect(search).toHaveBeenLastCalledWith(fresh, 'Ёлка');
   });
-});
 
-describe('both filters at once', () => {
-  it('keeps only the rows that pass both', () => {
+  it('is not drawn while the page script cannot filter a list', () => {
+    document.documentElement.removeAttribute(GUARD_ATTRIBUTE);
     show('partner');
-    chooseLock('unlocked');
-    type('ю');
-    expect(shownIds()).toEqual(['tek-yulnia-f']);
-    chooseLock('locked');
-    expect(shownIds()).toEqual([]);
+    expect(searchTrigger()).toBeNull();
+    expect(lockTrigger()).not.toBeNull();
+  });
+
+  it('offers to try again after a failure, and does not ask by itself until then', () => {
+    document.body.innerHTML = windowHtml('own');
+    const watcher = createModalFiltersWatcher({ nextFrame: (run) => run(), search });
+    watcher.sync();
+    type('Ёлка');
+    watcher.failSearch(toolbar());
+    const retry = document.querySelector<HTMLButtonElement>('.senkutools-modal-search__retry');
+    expect(retry?.hidden).toBe(false);
+    expect(search).toHaveBeenLastCalledWith(toolbar(), '');
+    retry?.click();
+    expect(search).toHaveBeenLastCalledWith(toolbar(), 'Ёлка');
+    expect(retry?.hidden).toBe(true);
+    expect(() => watcher.failSearch(document.createElement('div'))).not.toThrow();
   });
 });
 
@@ -287,34 +276,18 @@ describe('the note of an empty list', () => {
     expect(note()?.textContent).toBe('Нет заблокированных карт');
   });
 
-  it('says that no character was found for a text that matches nothing', () => {
-    show('own');
-    type('наруто');
-    expect(note()?.textContent).toBe('Персонаж не найден');
-    type('');
-    expect(note()).toBeNull();
-  });
-
-  it('gives one note, the search one, when the two filters together hide every row', () => {
-    show('partner');
+  it('waits while the site has pages left, since a later page may pass', () => {
+    show('partner', [ROWS[0] as RowSpec], true);
     chooseLock('unlocked');
-    type('фелисити');
-    expect(document.querySelectorAll('.senkutools-modal-filters__empty')).toHaveLength(1);
-    expect(note()?.textContent).toBe('Персонаж не найден');
-  });
-
-  it('waits while the site has pages left, since a later page may hold a match', () => {
-    show('own', ROWS, true);
-    type('наруто');
     expect(note()).toBeNull();
     document.querySelector('.sentinel')?.remove();
     sync();
-    expect(note()?.textContent).toBe('Персонаж не найден');
+    expect(note()?.textContent).toBe('Нет доступных карт (все заблокированы)');
   });
 
   it('is not shown for a list that has no rows at all', () => {
-    show('own', []);
-    type('наруто');
+    show('partner', []);
+    chooseLock('unlocked');
     expect(note()).toBeNull();
   });
 
@@ -340,14 +313,15 @@ describe('the note of an empty list', () => {
 
 describe('the note when the picture changes', () => {
   it('changes its text when the reason changes, and stays one note', () => {
-    show('partner', [ROWS[0] as RowSpec]);
+    show('partner', [ROWS[0] as RowSpec, ROWS[1] as RowSpec]);
+    picker().setAttribute('data-senkutools-shard-view', 'shards');
     chooseLock('unlocked');
     expect(note()?.textContent).toBe('Нет доступных карт (все заблокированы)');
     const first = note();
-    type('наруто');
+    chooseLock('locked');
     expect(document.querySelectorAll('.senkutools-modal-filters__empty')).toHaveLength(1);
     expect(note()).toBe(first);
-    expect(note()?.textContent).toBe('Персонаж не найден');
+    expect(note()?.textContent).toBe('Нет заблокированных карт');
   });
 
   it('follows the list when the site draws it anew', () => {
@@ -399,15 +373,6 @@ describe('the paging of a filtered list', () => {
     expect(observers.observations[0]?.options?.rootMargin).toBe('0px 0px 250px 0px');
   });
 
-  it('does the same for a search, with no timer involved', () => {
-    vi.useFakeTimers();
-    show('own', ROWS, true);
-    type('ёлка');
-    expect(observers.observations).toHaveLength(1);
-    expect(vi.getTimerCount()).toBe(0);
-    vi.useRealTimers();
-  });
-
   it('leaves the pager alone when no filter is on or the list is complete', () => {
     show('partner');
     chooseLock('unlocked');
@@ -424,46 +389,24 @@ describe('the watcher', () => {
     frames.length = 0;
   });
 
-  it('syncs once per frame however many relevant mutations came, with the database it holds at that time', () => {
+  it('syncs once per frame however many relevant mutations came', () => {
     document.body.innerHTML = windowHtml('own');
-    const watcher = createModalFiltersWatcher({ nextFrame, getDatabase: () => currentDatabase });
+    const watcher = createModalFiltersWatcher({ nextFrame, search });
     watcher.watch([record(results(), [document.createElement('div')]), record(results(), [document.createElement('div')])]);
     expect(frames).toHaveLength(1);
     frames[0]?.();
     expect(searchTrigger()).not.toBeNull();
   });
 
-  it('syncs on demand, as when the database has just loaded', () => {
-    document.body.innerHTML = windowHtml('own');
-    const watcher = createModalFiltersWatcher({ nextFrame, getDatabase: () => currentDatabase });
-    watcher.sync();
-    type('ведьм');
-    currentDatabase = {};
-    watcher.sync();
-    expect(shownIds()).toEqual([]);
-    currentDatabase = database;
-    watcher.sync();
-    expect(shownIds()).toEqual(['wh-felicity-f']);
-  });
-
-  it('keeps the note away while a card passes the search and no shard view hides it', () => {
-    show('own');
-    type('ведьм');
-    expect(shownIds()).toEqual(['wh-felicity-f']);
-    expect(note()).toBeNull();
-  });
-
   it('resyncs on the attribute record of a shard view change, so the note follows the view with no other mutation', () => {
     show('own');
-    type('такого нет');
     picker().setAttribute('data-senkutools-shard-view', 'cards');
     expect(isFilterMutation(record(picker(), []))).toBe(true);
   });
 
   it('ignores the controls and the note it draws itself, and the controls of the other features', () => {
-    show('partner');
+    show('partner', [ROWS[0] as RowSpec]);
     chooseLock('unlocked');
-    type('наруто');
     const own = [document.querySelector('.senkutools-lock-filter'), document.querySelector('.senkutools-modal-search'), note()] as Element[];
     for (const node of own) {
       expect(isFilterMutation(record(picker(), [node]))).toBe(false);
@@ -497,9 +440,8 @@ describe('the other watchers of the window', () => {
     ['the search control', '.senkutools-modal-search'],
     ['the empty note', '.senkutools-modal-filters__empty'],
   ])('ignore %s being added, removed or changed', (_name, selector) => {
-    show('partner');
+    show('partner', [ROWS[0] as RowSpec]);
     chooseLock('unlocked');
-    type('наруто');
     const node = document.querySelector(selector) as Element;
     const parent = node.parentElement as Element;
     for (const isRelevant of [isPickerMutation, isModalMutation, isTradeMutation]) {
@@ -591,7 +533,7 @@ describe('every toolbar sync together', () => {
     const chosen: LockView[] = [];
     const watcher = createModalFiltersWatcher({
       nextFrame: (run) => run(),
-      getDatabase: () => currentDatabase,
+      search,
       onLockChange: (_, lock) => void chosen.push(lock),
     });
     document.body.innerHTML = windowHtml('partner');

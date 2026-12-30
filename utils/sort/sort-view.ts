@@ -1,11 +1,10 @@
-import { isAppMounted } from '../shared/app-mounted';
 import { PERCENT } from '../shared/cards';
 import type { Database } from '../shared/database';
 import { writeAttribute } from '../shared/dom';
+import { canFilterLists } from '../shared/list-filters';
 import type { ListScope } from '../shared/list-scope';
 import { retriggerPaging } from '../shared/paging-sentinel';
-import { canLeaveRowsOut, priceRowsSignal, priceStateSignal, type PriceOrder, type PriceRows, type ViewSort } from '../shared/price-signal';
-import { isGuardReady } from '../shared/refresh-signal';
+import { priceRowsSignal, priceStateSignal, type PriceOrder, type PriceRows, type ViewSort } from '../shared/price-signal';
 import type { Settings } from '../shared/settings';
 import { createNameFilter, readSearch, searchKeyOf, writeSearch } from './name-search';
 import { createPriceLookup, listOrders } from './price-order';
@@ -229,8 +228,9 @@ function leavePriceMode(state: SortState, toolbar: Element): void {
 }
 
 function applyFilter(state: SortState, toolbar: Element, isSame: boolean, write: () => void): void {
+  if (isSame) return;
   const place = findPlaces(state.pageDocument, state.scope).find((candidate) => candidate.toolbar === toolbar);
-  if (!place?.isCardList || isSame) return;
+  if (!place?.isCardList) return;
   endPreviousPlace(state, place);
   write();
   if (isActive(toolbar)) startOrSwitch(state, place);
@@ -271,11 +271,8 @@ function emptyTextOf(state: SortState, { toolbar }: SortPlace): string | null {
   return rangeKey === null ? null : EMPTY_LIST_TEXT.range;
 }
 
-export const canDrawRangeControls = (pageDocument: Document): boolean =>
-  isAppMounted(pageDocument) && isGuardReady(pageDocument) && canLeaveRowsOut(pageDocument);
-
 function syncRangeControls(state: SortState, places: SortPlace[]): void {
-  const canFilter = canDrawRangeControls(state.pageDocument);
+  const canFilter = canFilterLists(state.pageDocument);
   for (const place of places) {
     syncEmptyNote(place.listArea, emptyTextOf(state, place));
     if (!canFilter || !place.isCardList) removeRangeControl(place.toolbar);

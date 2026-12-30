@@ -6,6 +6,7 @@ export interface ToolbarControl {
 
 export interface ToolbarControls<Control extends ToolbarControl> {
   place: (toolbar: Element, create: () => Control, laterSelectors: readonly string[]) => Control;
+  find: (toolbar: Element) => Control | undefined;
   remove: (toolbar: Element) => void;
 }
 
@@ -21,6 +22,7 @@ export function createToolbarControls<Control extends ToolbarControl>(): Toolbar
       placeBeforeAny(toolbar, control.wrapper, laterSelectors);
       return control;
     },
+    find: (toolbar) => controls.get(toolbar),
     remove(toolbar) {
       controls.get(toolbar)?.wrapper.remove();
       controls.delete(toolbar);

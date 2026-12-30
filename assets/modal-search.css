@@ -190,7 +190,35 @@
   }
 }
 
-.user-cards-grid > [data-senkutools-filtered],
-.card-browse__cnt-result > [data-senkutools-filtered] {
-  display: none;
+.senkutools-modal-search__box:has(> [aria-invalid='true']) {
+  border-color: var(--error);
+}
+
+.senkutools-modal-search__retry:not([hidden]) {
+  flex: none;
+  height: 100%;
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  color: var(--error);
+  font: inherit;
+  font-size: 1.4rem;
+  cursor: pointer;
+}
+
+[data-senkutools-search-state='loading'] .senkutools-modal-search__close {
+  animation: senkutools-search-wait var(--senkuro-breathe-period) infinite ease-in-out;
+}
+
+@keyframes senkutools-search-wait {
+  50% {
+    opacity: 0.3;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-senkutools-search-state='loading'] .senkutools-modal-search__close {
+    animation: none;
+    opacity: 0.5;
+  }
 }

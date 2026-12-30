@@ -18,7 +18,7 @@ import '@/assets/catalog.css';
 import { defineContentScript } from '#imports';
 
 import { APP_MOUNTED_EVENT, isAppMounted } from '@/utils/shared/app-mounted';
-import { loadDatabase, type Database } from '@/utils/shared/database';
+import { loadDatabase } from '@/utils/shared/database';
 import { createFilterMemory, type PlaceMemory } from '@/utils/shared/filter-memory';
 import { createFrameWait } from '@/utils/shared/frame-wait';
 import { SENKURO_MATCHES } from '@/utils/shared/hosts';
@@ -28,7 +28,7 @@ import { closeStalePosterDialogs, openPosterDialog } from '@/utils/poster/poster
 import { createPosterDialogHost } from '@/utils/poster/poster-host';
 import { createCardSearchHost, isCardCatalogSearchMissing, syncCardCatalogSearch } from '@/utils/catalog/card-catalog-search';
 import { isCatalogResetStale, syncCatalogReset } from '@/utils/catalog/catalog-reset';
-import { isInventorySearchMissing, syncInventorySearch } from '@/utils/profile/inventory-search';
+import { failInventorySearch, isInventorySearchMissing, syncInventorySearch } from '@/utils/profile/inventory-search';
 import { isRefreshButtonMissing, syncRefreshButton, type RefreshHost } from '@/utils/profile/inventory-refresh';
 import {
   abortProfileLoading,
@@ -43,6 +43,7 @@ import { createSearchKeys } from '@/utils/search/search-keys';
 import { searchSignal } from '@/utils/search/search-event';
 import { createSearchSignals } from '@/utils/search/search-signal';
 import { createSearchView } from '@/utils/search/search-view';
+import { canFilterLists } from '@/utils/shared/list-filters';
 import { LIST_SCOPES } from '@/utils/shared/list-scope';
 import { addedCards, createRenderLoop } from '@/utils/shared/render-loop';
 import { priceOrderSignal, priceRowsSignal, priceStateSignal, priceViewSignal } from '@/utils/shared/price-signal';
@@ -53,7 +54,7 @@ import { TOOLBAR } from '@/utils/shared/trade-modal';
 import { createMemoryCapture } from '@/utils/sort/memory-capture';
 import { createMemoryRestore } from '@/utils/sort/memory-restore';
 import { memoryPlaceOf } from '@/utils/sort/sort-places';
-import { canDrawRangeControls, createPriceSort, hasSortMutation } from '@/utils/sort/sort-view';
+import { createPriceSort, hasSortMutation } from '@/utils/sort/sort-view';
 import { createTokenBar } from '@/utils/token/token-bar';
 import { createModalFiltersWatcher } from '@/utils/trades/modal-filters';
 import { createModalRefreshWatcher } from '@/utils/trades/modal-refresh';
@@ -121,7 +122,7 @@ export default defineContentScript({
           },
         },
         { name: 'poster', render: () => syncPosterButton(document, posterButtonHost) },
-        { name: 'inventorySearch', render: (db) => syncInventorySearch(document, db) },
+        { name: 'inventorySearch', render: () => syncInventorySearch(document, searchList) },
         { name: 'catalogReset', render: () => syncCatalogReset(document) },
         { name: 'cardCatalogSearch', render: (db) => syncCardCatalogSearch(document, db, cardSearchHost) },
       ],
@@ -144,16 +145,20 @@ export default defineContentScript({
         runAfter: (run, delayMs) => void ctx.setTimeout(run, delayMs),
         schedule: loop.schedule,
         rememberRange: (toolbar, range) => rememberOnToolbar(toolbar, { range }),
+        searchFailed: (toolbar) => {
+          failInventorySearch(toolbar);
+          modalFilters.failSearch(toolbar);
+        },
       })
     );
-    let database: Database = {};
+    const searchList = (toolbar: Element, query: string) => priceSorts.forEach((priceSort) => priceSort.applySearch(toolbar, query));
     const shardSwitches = createShardSwitchWatcher({
       nextFrame,
       onSelect: (modal, shardView) => rememberOnToolbar(modal.querySelector(TOOLBAR), { shardView }),
     });
     const modalFilters = createModalFiltersWatcher({
       nextFrame,
-      getDatabase: () => database,
+      search: searchList,
       onLockChange: (toolbar, lock) => rememberOnToolbar(toolbar, { lock }),
     });
     const memoryRestore = createMemoryRestore(document, filterMemory, {
@@ -163,7 +168,7 @@ export default defineContentScript({
       restoreOwn: (toolbar, saved) => {
         for (const priceSort of priceSorts) {
           if (saved.sort === 'price') priceSort.applyPriceSort(toolbar);
-          if (saved.range !== null && canDrawRangeControls(document)) priceSort.applyRange(toolbar, saved.range);
+          if (saved.range !== null && canFilterLists(document)) priceSort.applyRange(toolbar, saved.range);
         }
         if (saved.shardView !== null) shardSwitches.applyView(toolbar, saved.shardView);
         if (saved.lock !== null) modalFilters.applyLock(toolbar, saved.lock);
@@ -247,7 +252,10 @@ export default defineContentScript({
       void loop.renderAll();
     });
 
-    ctx.addEventListener(document, APP_MOUNTED_EVENT, () => void loop.renderAll());
+    ctx.addEventListener(document, APP_MOUNTED_EVENT, () => {
+      modalFilters.sync();
+      void loop.renderAll();
+    });
     ctx.addEventListener(document, 'click', handleOutsideClick);
     ctx.onInvalidated(() => abortProfileLoading());
 
@@ -262,12 +270,5 @@ export default defineContentScript({
     void tokenBar.sync(settings.showToken);
     void filterMemory.load().then(() => loop.schedule());
     void loop.renderAll();
-    void loadDatabase().then((loaded) => {
-      database = loaded;
-      if (!ctx.isInvalid) {
-        modalFilters.sync();
-        syncInventorySearch(document, database);
-      }
-    });
   },
 });

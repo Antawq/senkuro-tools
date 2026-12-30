@@ -321,7 +321,7 @@ describe('installCapture', () => {
 
   it('tells the ledger about an unreadable answer but not about a request the site cancelled, and passes both on', async () => {
     const refusals = [new TypeError('Failed to fetch'), new DOMException('cancelled', 'AbortError')];
-    const { win, ledger } = countingPage(() => Promise.reject(refusals.shift()));
+    const { win, ledger } = countingPage(() => Promise.reject(refusals.shift() ?? new TypeError('no refusal left')));
     await expect(win.fetch('https://api.senkuro.me/graphql', { method: 'POST' })).rejects.toThrow('Failed to fetch');
     expect(ledger.noteFailure).toHaveBeenCalledTimes(1);
     await expect(win.fetch('https://api.senkuro.me/graphql', { method: 'POST' })).rejects.toThrow('cancelled');

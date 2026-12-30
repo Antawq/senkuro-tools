@@ -1,39 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Database } from '../utils/shared/database';
-import {
-  EMPTY_SEARCH_TEXT,
-  isHiddenBySearch,
-  normalizeText,
-  removeSearchControl,
-  rowSearchText,
-  SEARCH_TEXT,
-  searchWordsOf,
-  syncSearchControl,
-  type ModalSearchHost,
-  type ModalSearchView,
-} from '../utils/trades/modal-search';
-
-const database: Database = {
-  'wh-felicity-f': { price: 1.5, name: 'Фелисити', rank: 'F', manga: 'Охотник на ведьм' },
-  'ych-ёлка-s': { price: 9, name: 'Ёлка', rank: 'S', manga: 'Зимняя сказка' },
-};
-
-const cardRow = (slug: string, shownName: string | null, status = '') =>
-  `<div class="card-collect-preview" data-id="${slug}">
-    <div class="card-collect-preview__status">${status}</div>
-    <div class="card-collect-preview__front">
-      <a class="card-collect" href="/cards/${slug}"><div class="card-collect__front">${shownName === null ? '<video></video>' : `<img class="card-collect__img" alt="${shownName}">`}</div><span data-senkuro-price="1">9.99</span></a>
-    </div>
-    <div class="card-collect-preview__back"><a class="card-collect" href="/cards/${slug}"><div class="card-collect__front"><img class="card-collect__img" alt="Рубашка карты ${shownName}"></div></a></div>
-  </div>`;
-
-const rowOf = (html: string): Element => {
-  document.body.innerHTML = html;
-  return document.querySelector('.card-collect-preview') as Element;
-};
-
-const hides = (query: string, row: Element, source: Database = database) => isHiddenBySearch(searchWordsOf(query), row, source);
+import { normalizeText, searchWordsOf } from '../utils/shared/card-search';
+import { SEARCH_TEXT } from '../utils/shared/search-field';
+import { removeSearchControl, syncSearchControl, type ModalSearchHost, type ModalSearchView } from '../utils/trades/modal-search';
 
 describe('normalizeText and searchWordsOf', () => {
   it('lowers the case and reads ё as е', () => {
@@ -47,78 +16,6 @@ describe('normalizeText and searchWordsOf', () => {
   });
 });
 
-describe('the text a row is searched by', () => {
-  it('holds the name and the title from the database, the name the site shows and the words of the slug', () => {
-    const text = rowSearchText(rowOf(cardRow('wh-felicity-f', 'Фелисити Эверт')), database);
-    expect(text).toBe('фелисити охотник на ведьм фелисити эверт wh felicity f');
-  });
-
-  it('holds no quantity text, no price badge and no text of the back or the frame of the card', () => {
-    const row = rowOf(cardRow('wh-felicity-f', 'Фелисити', '<span class="tag">3 карты</span>'));
-    const text = rowSearchText(row, database);
-    expect(text).not.toContain('карты');
-    expect(text).not.toContain('9.99');
-    expect(text).not.toContain('рубашка');
-  });
-
-  it('is built from the slug and the shown name alone for a card the database lacks', () => {
-    expect(rowSearchText(rowOf(cardRow('new-card-x', 'Новая карта')), database)).toBe('новая карта new card x');
-  });
-
-  it('skips the shown name when the front draws no image, as an animated card does', () => {
-    expect(rowSearchText(rowOf(cardRow('wh-felicity-f', null)), database)).toBe('фелисити охотник на ведьм wh felicity f');
-  });
-
-  it('is empty for a row with no card link', () => {
-    expect(rowSearchText(rowOf('<div class="card-collect-preview"><span>3 карты</span></div>'), database)).toBe('');
-  });
-});
-
-describe('what a query hides', () => {
-  const felicity = () => rowOf(cardRow('wh-felicity-f', 'Фелисити'));
-
-  it('hides nothing for an empty query', () => {
-    expect(hides('', felicity())).toBe(false);
-    expect(hides('   ', felicity())).toBe(false);
-  });
-
-  it.each([
-    ['the name in the database', 'фелисити'],
-    ['the title in the database', 'ведьм'],
-    ['a part of a word', 'фелис'],
-    ['the capital letters of the name', 'ФЕЛИСИТИ'],
-    ['words from the name and the title together', 'охотник фелисити'],
-    ['the words of the slug', 'felicity'],
-  ])('keeps a row that matches by %s', (_name, query) => {
-    expect(hides(query, felicity())).toBe(false);
-  });
-
-  it.each([
-    ['a word that is nowhere in the row', 'наруто'],
-    ['one word that matches and one that does not', 'фелисити наруто'],
-    ['a word the row holds only as its quantity text', 'карты'],
-  ])('hides a row for %s', (_name, query) => {
-    expect(hides(query, rowOf(cardRow('wh-felicity-f', 'Фелисити', '<span class="tag">3 карты</span>')))).toBe(true);
-  });
-
-  it('finds ё and е as one letter in the row and in the query', () => {
-    const elka = rowOf(cardRow('ych-ёлка-s', 'Ёлка'));
-    expect(hides('елка', elka)).toBe(false);
-    expect(hides('ёлка', rowOf(cardRow('x-elka-f', 'Елка')))).toBe(false);
-  });
-
-  it('matches by the name the site shows when the database holds another one or none', () => {
-    expect(hides('чонхак', rowOf(cardRow('bl-revy-s', 'Тан Чонхак')))).toBe(false);
-    expect(hides('чонхак', rowOf(cardRow('bl-revy-s', 'Дан Джонхак')))).toBe(true);
-  });
-
-  it('reads the database it is given at the time of the call, so a database that arrives later is used', () => {
-    const row = rowOf(cardRow('wh-felicity-f', null));
-    expect(hides('ведьм', row, {})).toBe(true);
-    expect(hides('ведьм', row, database)).toBe(false);
-  });
-});
-
 const toolbarHtml = (extra = '') => `<div class="modal-trade__header-form"><button id="sort">По дате получения</button>${extra}</div>`;
 
 const toolbar = () => document.querySelector('.modal-trade__header-form') as HTMLElement;
@@ -129,10 +26,11 @@ const input = () => document.querySelector<HTMLInputElement>('.senkutools-modal-
 const clearButton = () => document.querySelector<HTMLButtonElement>('.senkutools-modal-search__clear');
 const closeButton = () => document.querySelector<HTMLButtonElement>('.senkutools-modal-search__close');
 
-const draw = (initial: ModalSearchView = { query: '', isOpen: false }) => {
-  let view = initial;
+const draw = (initial: Partial<ModalSearchView> = {}) => {
+  let view: ModalSearchView = { query: '', isOpen: false, hasFailed: false, ...initial };
   const queries: string[] = [];
   const toggles: boolean[] = [];
+  const retry = vi.fn();
   const host: ModalSearchHost = {
     change: (query) => {
       queries.push(query);
@@ -144,9 +42,10 @@ const draw = (initial: ModalSearchView = { query: '', isOpen: false }) => {
       view = { ...view, isOpen };
       syncSearchControl(toolbar(), view, host);
     },
+    retry,
   };
   syncSearchControl(toolbar(), view, host);
-  return { queries, toggles, view: () => view };
+  return { queries, toggles, retry, view: () => view };
 };
 
 const type = (text: string) => {
@@ -203,7 +102,6 @@ describe('the search control', () => {
     expect(clearButton()?.title).toBe('Очистить');
     expect(closeButton()?.title).toBe('Закрыть поиск');
     expect(SEARCH_TEXT.open).toBe('Поиск персонажа');
-    expect(EMPTY_SEARCH_TEXT).toBe('Персонаж не найден');
   });
 
   it('draws an open view with its query and without taking the focus', () => {
@@ -242,7 +140,7 @@ describe('the search control', () => {
     closeButton()?.click();
     expect(queries).toEqual(['']);
     expect(toggles).toEqual([false]);
-    expect(view()).toEqual({ query: '', isOpen: false });
+    expect(view()).toEqual({ query: '', isOpen: false, hasFailed: false });
     expect(box()?.hidden).toBe(true);
     expect(document.activeElement).toBe(trigger());
   });
@@ -291,12 +189,24 @@ describe('the search control', () => {
     draw({ query: 'ведьм', isOpen: true });
     const observer = new MutationObserver(() => undefined);
     observer.observe(document.body, { childList: true, subtree: true, characterData: true });
-    const host: ModalSearchHost = { change: vi.fn(), toggle: vi.fn() };
-    syncSearchControl(toolbar(), { query: 'ведьм', isOpen: true }, host);
-    syncSearchControl(toolbar(), { query: 'ведьм', isOpen: true }, host);
+    const host: ModalSearchHost = { change: vi.fn(), toggle: vi.fn(), retry: vi.fn() };
+    syncSearchControl(toolbar(), { query: 'ведьм', isOpen: true, hasFailed: false }, host);
+    syncSearchControl(toolbar(), { query: 'ведьм', isOpen: true, hasFailed: false }, host);
     expect(document.querySelectorAll('.senkutools-modal-search')).toHaveLength(1);
     expect(observer.takeRecords()).toEqual([]);
     observer.disconnect();
+  });
+
+  it('offers to try again only after a failure', () => {
+    const { retry } = draw({ query: 'ведьм', isOpen: true, hasFailed: true });
+    const button = document.querySelector<HTMLButtonElement>('.senkutools-modal-search__retry');
+    expect([button?.textContent, button?.hidden]).toEqual(['Повторить', false]);
+    expect(input()?.getAttribute('aria-invalid')).toBe('true');
+    button?.click();
+    expect(retry).toHaveBeenCalledOnce();
+    draw({ query: 'ведьм', isOpen: true });
+    expect(button?.hidden).toBe(true);
+    expect(input()?.hasAttribute('aria-invalid')).toBe(false);
   });
 
   it('is taken out with removeSearchControl and drawn again by the next sync', () => {
