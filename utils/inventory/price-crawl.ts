@@ -14,6 +14,7 @@ export interface RowCard {
   rank?: unknown;
   animated?: unknown;
   explicit?: unknown;
+  titles?: unknown;
   [key: string]: unknown;
 }
 
@@ -60,6 +61,13 @@ interface CrawlAnswer {
 }
 
 export const slugOf = (row: Row): string | null => (typeof row.node.card?.slug === 'string' ? row.node.card.slug : null);
+
+export function namesOf(row: Row): string | null {
+  const titles = row.node.card?.titles;
+  if (!Array.isArray(titles)) return null;
+  const names = (titles as ({ content?: unknown } | null)[]).map((title) => title?.content).filter((name) => typeof name === 'string');
+  return names.join(' ') || null;
+}
 
 export const modifierOf = (modifier: unknown): number => (typeof modifier === 'number' ? modifier : 0);
 

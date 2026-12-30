@@ -76,9 +76,21 @@ describe('the state', () => {
 
 describe('the rows', () => {
   it('carry the list and the view they belong to and the slugs in the order of the list, with a null for a card without one', () => {
-    const rows: ScopedRows = { scope: 'picker', viewId: 4, slugs: ['a-a', null, 'b-b'] };
+    const rows: ScopedRows = { scope: 'picker', viewId: 4, slugs: ['a-a', null, 'b-b'], names: ['Имя Name', null, null] };
     expect(priceRowsSignal.read(event(priceRowsSignal.encode(rows)))).toEqual(rows);
   });
+
+  it.each(['', ',"names":["one"]', ',"names":[1,2]', ',"names":"text"'])(
+    'are read without the names when a page script of another version sends%s',
+    (names) => {
+      expect(priceRowsSignal.read(event(`{"scope":"grid","viewId":1,"slugs":["a-a","b-b"]${names}}`))).toEqual({
+        scope: 'grid',
+        viewId: 1,
+        slugs: ['a-a', 'b-b'],
+        names: [null, null],
+      });
+    }
+  );
 
   it('are not read when the slugs are not slugs or the list is not named', () => {
     for (const detail of [

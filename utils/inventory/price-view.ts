@@ -4,7 +4,7 @@ import type { ListScope } from '../shared/list-scope';
 import type { PriceOrder, PriceRows, PriceState, ViewSort } from '../shared/price-signal';
 import { isForgeSuccess, patchRowsAfterForge, patchRowsAfterLock, readForgeChange, readLockChange } from './inventory-patch';
 import { listScopeOf, type Variables } from './list-families';
-import { DEFAULT_CONNECTION_TYPE, DEFAULT_PAGE_INFO_TYPE, slugOf, type CrawledList, type Row } from './price-crawl';
+import { DEFAULT_CONNECTION_TYPE, DEFAULT_PAGE_INFO_TYPE, namesOf, slugOf, type CrawledList, type Row } from './price-crawl';
 import { createPrivateCursor, hasPrivateCursor, readCursor, realVariablesOf, variableNamesOf, viewKeyOf } from './price-private';
 
 const LOCK_MUTATION = 'bulkUpdateUserCardLock';
@@ -117,6 +117,8 @@ interface ViewState {
   view: View | null;
 }
 
+const describeRows = ({ id, rows }: View): PriceRows => ({ viewId: id, slugs: rows.map(slugOf), names: rows.map(namesOf) });
+
 const isServing = (state: ViewState): boolean => state.isOn && state.view?.phase === 'ready';
 
 function fail(state: ViewState, failed: View, priceState: PriceState): void {
@@ -128,14 +130,13 @@ function fail(state: ViewState, failed: View, priceState: PriceState): void {
 function arrive(state: ViewState, arrived: View, list: ViewList | null): void {
   if (state.view !== arrived) return;
   if (!list) return fail(state, arrived, UNAVAILABLE);
-  if (list.rows.length === 0) return fail(state, arrived, FAILED);
   arrived.rows = list.rows;
   arrived.pageSize = list.pageSize;
   arrived.connectionType = list.connectionType;
   arrived.pageInfoType = list.pageInfoType;
   arrived.phase = 'sorting';
   state.host.debug('price view rows', { viewId: arrived.id, rows: list.rows.length });
-  state.host.publishRows({ viewId: arrived.id, slugs: list.rows.map(slugOf) });
+  state.host.publishRows(describeRows(arrived));
 }
 
 function createView(id: number, variables: Variables, crawled: Variables, sort: ViewSort): View {
@@ -317,7 +318,7 @@ function handleForgeMutation(state: ViewState, view: View, mutationResult: Opera
   view.orders = null;
   view.phase = 'sorting';
   state.host.debug('price view patched after forge', { viewId: view.id, rows: view.rows.length });
-  state.host.publishRows({ viewId: view.id, slugs: view.rows.map(slugOf) });
+  state.host.publishRows(describeRows(view));
 }
 
 function handleViewMutation(state: ViewState, mutationResult: OperationResult): void {

@@ -15,6 +15,7 @@ export const WATCHED_AREAS = [GRID, USER_CARD_FILTERS, `#${MENU_ID}`, DECK_TOOLB
 
 export const MODE_ATTRIBUTE = 'data-senkutools-sort';
 export const STATE_ATTRIBUTE = 'data-senkutools-sort-state';
+export const SEARCH_STATE_ATTRIBUTE = 'data-senkutools-search-state';
 export const SAVED_LABEL_ATTRIBUTE = 'data-senkutools-sort-label';
 export const PRICE_MODE = 'price';
 

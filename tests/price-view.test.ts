@@ -163,7 +163,7 @@ describe('starting', () => {
 
   it('hands the slugs of the list over, in the order it was crawled, once it has it', async () => {
     const { rows } = await crawled(['a', 'b', 'c']);
-    expect(rows).toEqual([{ viewId: 1, slugs: ['a', 'b', 'c'] }]);
+    expect(rows).toEqual([{ viewId: 1, slugs: ['a', 'b', 'c'], names: [null, null, null] }]);
   });
 
   it('gives a null for a card that has no slug', async () => {
@@ -175,7 +175,7 @@ describe('starting', () => {
     expect(harness.rows[0]?.slugs).toEqual(['a', null]);
   });
 
-  it('says it is unavailable when the crawl cannot start, and failed when it fails or finds nothing', async () => {
+  it('says it is unavailable when the crawl cannot start, and failed when it fails', async () => {
     const cannot = rig();
     cannot.view.watch(listOperation(gridVariables()));
     cannot.view.start('price');
@@ -188,13 +188,28 @@ describe('starting', () => {
     broken.crawls[0]?.fail();
     await settle();
     expect(broken.states.at(-1)).toEqual({ name: 'failed', loaded: 0, total: null });
-    const empty = rig();
-    empty.view.watch(listOperation(gridVariables()));
-    empty.view.start('price');
-    empty.crawls[0]?.finish(listOf([]));
+  });
+
+  it('serves a collection without cards as an empty list, not as a failure', async () => {
+    const { view, crawls, rows, states } = rig();
+    view.watch(listOperation(gridVariables()));
+    view.start('price');
+    crawls[0]?.finish(listOf([]));
     await settle();
-    expect(empty.states.at(-1)).toEqual({ name: 'failed', loaded: 0, total: null });
-    expect(empty.rows).toHaveLength(0);
+    expect(rows).toEqual([{ viewId: 1, slugs: [], names: [] }]);
+    view.receiveOrder({ viewId: 1, revision: 1, descending: [], ascending: [] });
+    expect(states.at(-1)).toEqual({ name: 'ready', loaded: 0, total: 0 });
+    expect(view.answer(listOperation(gridVariables()))?.userCards).toMatchObject({ edges: [], pageInfo: { hasNextPage: false, endCursor: null } });
+  });
+
+  it('hands over the names the site gives a card, in every language, next to its slug', async () => {
+    const { view, crawls, rows } = rig();
+    view.watch(listOperation(gridVariables()));
+    view.start('site');
+    const titled: Row = { node: { modifier: 0, card: { id: 'x', slug: 'x-x', titles: [{ content: 'Victor' }, { content: 'Виктор' }, null, {}] } } };
+    crawls[0]?.finish({ ...listOf([]), rows: [titled, rowOf('plain')] });
+    await settle();
+    expect(rows[0]?.names).toEqual(['Victor Виктор', null]);
   });
 
   it('forgets a crawl that was left for another one', async () => {
@@ -208,7 +223,7 @@ describe('starting', () => {
     expect(rows).toHaveLength(0);
     crawls[1]?.finish(listOf(['new']));
     await settle();
-    expect(rows).toEqual([{ viewId: 2, slugs: ['new'] }]);
+    expect(rows).toEqual([{ viewId: 2, slugs: ['new'], names: [null] }]);
     expect(states.filter((state) => state.name === 'failed')).toHaveLength(0);
   });
 });

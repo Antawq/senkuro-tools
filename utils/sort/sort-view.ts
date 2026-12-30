@@ -1,16 +1,18 @@
 import { isAppMounted } from '../shared/app-mounted';
 import { PERCENT } from '../shared/cards';
 import type { Database } from '../shared/database';
+import { writeAttribute } from '../shared/dom';
 import type { ListScope } from '../shared/list-scope';
 import { retriggerPaging } from '../shared/paging-sentinel';
 import { canLeaveRowsOut, priceRowsSignal, priceStateSignal, type PriceOrder, type PriceRows, type ViewSort } from '../shared/price-signal';
 import { isGuardReady } from '../shared/refresh-signal';
 import type { Settings } from '../shared/settings';
+import { createNameFilter, readSearch, searchKeyOf, writeSearch } from './name-search';
 import { createPriceLookup, listOrders } from './price-order';
 import { rangeKeyOf, readRange, writeRange, type PriceRange } from './price-range';
 import { RANGE_TEXT, rangeLabelOf, removeRangeControl, syncRangeControl } from './range-control';
-import { syncRangeNote } from './range-note';
-import { DIRECTION_ASCENDING, MENU, MENU_ITEM, MODE_ATTRIBUTE, OWN_ITEM, PRICE_MODE, WATCHED_AREAS } from './sort-dom';
+import { EMPTY_LIST_TEXT, syncEmptyNote } from './range-note';
+import { DIRECTION_ASCENDING, MENU, MENU_ITEM, MODE_ATTRIBUTE, OWN_ITEM, PRICE_MODE, SEARCH_STATE_ATTRIBUTE, WATCHED_AREAS } from './sort-dom';
 import { cardsOf, clearOrder, markState, orderCards } from './sort-grid';
 import { decorateMenu, isPriceMode, reflectLabel } from './sort-menu';
 import { findClickedPlace, findMenuPlace, findPlaces, type ClickedPlace, type SortPlace } from './sort-places';
@@ -27,6 +29,7 @@ interface PriceInputs {
 interface SentOrder extends PriceInputs {
   sort: ViewSort;
   rangeKey: string | null;
+  searchKey: string | null;
   shownCount: number;
 }
 
@@ -36,12 +39,14 @@ export interface SortHost {
   runAfter: (run: () => void, delayMs: number) => void;
   schedule: () => void;
   rememberRange?: (toolbar: Element, range: PriceRange | null) => void;
+  searchFailed?: (toolbar: Element) => void;
 }
 
 export interface PriceSort {
   sync: (database: Database, settings: Pick<Settings, 'commission'>) => void;
   applyPriceSort: (toolbar: Element) => void;
   applyRange: (toolbar: Element, range: PriceRange | null) => void;
+  applySearch: (toolbar: Element, query: string) => void;
   handleClick: (event: Event) => void;
   handleState: (event: Event) => void;
   handleRows: (event: Event) => void;
@@ -59,7 +64,14 @@ export function hasSortMutation(mutations: Iterable<MutationRecord>): boolean {
 
 const percentOf = (loaded: number, total: number | null): number | null => (total ? Math.min(PERCENT, Math.floor((loaded * PERCENT) / total)) : null);
 
-const isActive = (toolbar: Element): boolean => isPriceMode(toolbar) || readRange(toolbar) !== null;
+const isFiltered = (toolbar: Element): boolean => readRange(toolbar) !== null || readSearch(toolbar) !== null;
+
+const isActive = (toolbar: Element): boolean => isPriceMode(toolbar) || isFiltered(toolbar);
+
+function clearFilters(toolbar: Element): void {
+  writeRange(toolbar, null);
+  writeSearch(toolbar, null);
+}
 
 const sortOf = (toolbar: Element): ViewSort => (isPriceMode(toolbar) ? 'price' : 'site');
 
@@ -92,7 +104,9 @@ function watchStall(state: SortState, seenEventCount: number): void {
 function fallBack(state: SortState): void {
   if (!isViewRunning(state)) return;
   const place = state.place;
-  if (place) writeRange(place.toolbar, null);
+  const wasSearching = place !== null && readSearch(place.toolbar) !== null;
+  if (place) clearFilters(place.toolbar);
+  if (wasSearching) state.host.searchFailed?.(place.toolbar);
   if (place && (!place.canOrderLoadedCards || !isPriceMode(place.toolbar))) return endMode(state, place.toolbar);
   state.phase = 'partial';
   state.rows = null;
@@ -129,7 +143,7 @@ function endView(state: SortState): void {
 
 function endMode(state: SortState, toolbar: Element): void {
   toolbar.removeAttribute(MODE_ATTRIBUTE);
-  writeRange(toolbar, null);
+  clearFilters(toolbar);
   endView(state);
   state.host.schedule();
 }
@@ -138,15 +152,22 @@ function sendOrder(state: SortState, current: PriceInputs): void {
   const rows = state.rows;
   if (!rows) return;
   const range = state.place ? readRange(state.place.toolbar) : null;
+  const searchKey = state.place ? readSearch(state.place.toolbar) : null;
+  const isNamed = createNameFilter(searchKey, current.database);
   state.revision += 1;
-  const orders = listOrders(rows.slugs, createPriceLookup(current.database, current.commission), state.sort, range);
+  const orders = listOrders(rows.slugs, createPriceLookup(current.database, current.commission), state.sort, range, (index) =>
+    isNamed(rows.slugs[index] ?? null, rows.names[index] ?? null)
+  );
   state.host.sendOrder({ viewId: rows.viewId, revision: state.revision, ...orders });
-  state.sentWith = { ...current, sort: state.sort, rangeKey: rangeKeyOf(range), shownCount: orders.descending.length };
+  state.sentWith = { ...current, sort: state.sort, rangeKey: rangeKeyOf(range), searchKey, shownCount: orders.descending.length };
 }
+
+const markSearch = (toolbar: Element, isLoading: boolean): void => writeAttribute(toolbar, SEARCH_STATE_ATTRIBUTE, isLoading ? 'loading' : null);
 
 function releasePlace(place: SortPlace): void {
   place.toolbar.removeAttribute(MODE_ATTRIBUTE);
-  writeRange(place.toolbar, null);
+  clearFilters(place.toolbar);
+  markSearch(place.toolbar, false);
   reflectLabel(place.toolbar, 'off');
   if (!place.results) return;
   markState(place.results, null);
@@ -160,6 +181,7 @@ function showLabel(state: SortState, toolbar: Element): void {
 
 function showPlace(state: SortState, place: SortPlace, current: PriceInputs): void {
   const { results, toolbar } = place;
+  markSearch(toolbar, state.phase === 'loading' && readSearch(toolbar) !== null);
   if (!results) return showLabel(state, toolbar);
   if (state.phase === 'partial') {
     markState(results, 'partial');
@@ -201,26 +223,32 @@ function applyPriceSort(state: SortState, toolbar: Element): void {
 
 function leavePriceMode(state: SortState, toolbar: Element): void {
   toolbar.removeAttribute(MODE_ATTRIBUTE);
-  if (readRange(toolbar)) switchSort(state, 'site');
+  if (isFiltered(toolbar)) switchSort(state, 'site');
   else endView(state);
   state.host.schedule();
 }
 
-function applyRange(state: SortState, toolbar: Element, range: PriceRange | null): void {
+function applyFilter(state: SortState, toolbar: Element, isSame: boolean, write: () => void): void {
   const place = findPlaces(state.pageDocument, state.scope).find((candidate) => candidate.toolbar === toolbar);
-  if (!place?.isCardList || rangeKeyOf(readRange(toolbar)) === rangeKeyOf(range)) return;
+  if (!place?.isCardList || isSame) return;
   endPreviousPlace(state, place);
-  writeRange(toolbar, range);
+  write();
   if (isActive(toolbar)) startOrSwitch(state, place);
   else endView(state);
   state.host.schedule();
 }
 
+const applyRange = (state: SortState, toolbar: Element, range: PriceRange | null): void =>
+  applyFilter(state, toolbar, rangeKeyOf(readRange(toolbar)) === rangeKeyOf(range), () => writeRange(toolbar, range));
+
+const applySearch = (state: SortState, toolbar: Element, query: string): void =>
+  applyFilter(state, toolbar, readSearch(toolbar) === searchKeyOf(query), () => writeSearch(toolbar, searchKeyOf(query)));
+
 const needsNewOrder = (state: SortState, current: PriceInputs, place: SortPlace): boolean => {
   const sent = state.sentWith;
   if (state.rows === null || !isViewRunning(state)) return false;
   if (sent?.database !== current.database || sent.commission !== current.commission) return true;
-  return sent.sort !== state.sort || sent.rangeKey !== rangeKeyOf(readRange(place.toolbar));
+  return sent.sort !== state.sort || sent.rangeKey !== rangeKeyOf(readRange(place.toolbar)) || sent.searchKey !== readSearch(place.toolbar);
 };
 
 function decorateOpenMenu(state: SortState): void {
@@ -233,10 +261,14 @@ function rangeLabelFor(state: SortState, place: SortPlace): string {
   return isLoading ? rangeLabelOf(state.percent) : RANGE_TEXT.trigger;
 }
 
-function isEmptyRange(state: SortState, place: SortPlace): boolean {
-  const range = readRange(place.toolbar);
+function emptyTextOf(state: SortState, { toolbar }: SortPlace): string | null {
   const sent = state.sentWith;
-  return state.phase === 'ready' && state.place?.toolbar === place.toolbar && range !== null && sent?.shownCount === 0 && sent.rangeKey === rangeKeyOf(range);
+  if (state.phase !== 'ready' || state.place?.toolbar !== toolbar || sent?.shownCount !== 0) return null;
+  const searchKey = readSearch(toolbar);
+  const rangeKey = rangeKeyOf(readRange(toolbar));
+  if (sent.searchKey !== searchKey || sent.rangeKey !== rangeKey) return null;
+  if (searchKey !== null) return EMPTY_LIST_TEXT.search;
+  return rangeKey === null ? null : EMPTY_LIST_TEXT.range;
 }
 
 export const canDrawRangeControls = (pageDocument: Document): boolean =>
@@ -245,7 +277,7 @@ export const canDrawRangeControls = (pageDocument: Document): boolean =>
 function syncRangeControls(state: SortState, places: SortPlace[]): void {
   const canFilter = canDrawRangeControls(state.pageDocument);
   for (const place of places) {
-    syncRangeNote(place.listArea, isEmptyRange(state, place));
+    syncEmptyNote(place.listArea, emptyTextOf(state, place));
     if (!canFilter || !place.isCardList) removeRangeControl(place.toolbar);
     else
       syncRangeControl(place.toolbar, place.mobileClass, { label: rangeLabelFor(state, place), range: readRange(place.toolbar) }, (toolbar, range) => {
@@ -320,7 +352,7 @@ function handleViewRows(state: SortState, event: Event): void {
   if (!scopedRows || scopedRows.scope !== state.scope || !isViewRunning(state)) return;
   if (state.phase === 'ready' && state.rows !== null && scopedRows.viewId <= state.rows.viewId) return;
   state.eventCount += 1;
-  state.rows = { viewId: scopedRows.viewId, slugs: scopedRows.slugs };
+  state.rows = { viewId: scopedRows.viewId, slugs: scopedRows.slugs, names: scopedRows.names };
   state.revision = 0;
   state.sentWith = null;
   if (state.inputs) sendOrder(state, state.inputs);
@@ -346,6 +378,7 @@ export function createPriceSort(pageDocument: Document, scope: ListScope, host: 
     sync: (database, { commission }) => syncSort(state, { database, commission }),
     applyPriceSort: (toolbar) => applyPriceSort(state, toolbar),
     applyRange: (toolbar, range) => applyRange(state, toolbar, range),
+    applySearch: (toolbar, query) => applySearch(state, toolbar, query),
     handleClick: (event) => handleSortClick(state, event),
     handleState: (event) => handleViewState(state, event),
     handleRows: (event) => handleViewRows(state, event),

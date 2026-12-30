@@ -189,7 +189,7 @@ const rig = ({ mounted = true, mutations = [], slow = false, onFetch, seedSsr }:
   win.document.addEventListener(priceRowsSignal.name, (event) => {
     const scoped = priceRowsSignal.read(event as unknown as Event);
     if (scoped) {
-      rows.push({ viewId: scoped.viewId, slugs: scoped.slugs });
+      rows.push({ viewId: scoped.viewId, slugs: scoped.slugs, names: scoped.names });
       scopedRows.push(scoped);
     }
   });
@@ -513,7 +513,7 @@ describe('installInventoryGuard', () => {
       await until(() => rows.length === 1);
       expect(crawlFetches()).toHaveLength(2);
       expect(fetchedUrls.every((url) => url === GRAPHQL)).toBe(true);
-      expect(rows).toEqual([{ viewId: 1, slugs: ['a', 'b', 'c', 'd'] }]);
+      expect(rows).toEqual([{ viewId: 1, slugs: ['a', 'b', 'c', 'd'], names: [null, null, null, null] }]);
       expect(states.at(-1)?.name).toBe('loading');
 
       order(reversed);
@@ -540,7 +540,7 @@ describe('installInventoryGuard', () => {
       requestRefresh('picker');
       await settle();
       expect(rawDetails[priceStateSignal.name]?.[0]).toMatch(/^\{"scope":"grid","name":"[a-z]+","loaded":\d+,"total":(\d+|null)\}$/);
-      expect(rawDetails[priceRowsSignal.name]?.[0]).toMatch(/^\{"scope":"grid","viewId":\d+,"slugs":\[.*\]\}$/);
+      expect(rawDetails[priceRowsSignal.name]?.[0]).toMatch(/^\{"scope":"grid","viewId":\d+,"slugs":\[.*\],"names":\[.*\]\}$/);
       expect(rawDetails[refreshResultSignal.name]?.at(-1)).toMatch(/^\{"scope":"picker","outcome":"[a-z]+"\}$/);
       await win.happyDOM.close();
     });

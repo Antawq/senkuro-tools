@@ -83,8 +83,8 @@ const setup = (scope: ListScope = 'grid') => {
   const choose = () => press(sort, own());
   const state = (name: PriceStateName, loaded = 0, total: number | null = null, from: ListScope = scope) =>
     sort.handleState(new CustomEvent(priceStateSignal.name, { detail: priceStateSignal.encode({ scope: from, name, loaded, total }) }));
-  const rows = (viewId: number, slugs: (string | null)[], from: ListScope = scope) =>
-    sort.handleRows(new CustomEvent(priceRowsSignal.name, { detail: priceRowsSignal.encode({ scope: from, viewId, slugs }) }));
+  const rows = (viewId: number, slugs: (string | null)[], from: ListScope = scope, names: (string | null)[] = slugs.map(() => null)) =>
+    sort.handleRows(new CustomEvent(priceRowsSignal.name, { detail: priceRowsSignal.encode({ scope: from, viewId, slugs, names }) }));
   return { sort, host, views, sorts, orders, timers, choose, state, rows };
 };
 
@@ -598,7 +598,7 @@ describe('what the page says', () => {
     render();
     const { sort, host, views, orders } = setup();
     sort.handleState(new CustomEvent(priceStateSignal.name, { detail: priceStateSignal.encode({ scope: 'grid', name: 'failed', loaded: 0, total: null }) }));
-    sort.handleRows(new CustomEvent(priceRowsSignal.name, { detail: priceRowsSignal.encode({ scope: 'grid', viewId: 1, slugs: ['mid'] }) }));
+    sort.handleRows(new CustomEvent(priceRowsSignal.name, { detail: priceRowsSignal.encode({ scope: 'grid', viewId: 1, slugs: ['mid'], names: [null] }) }));
     expect(host.schedule).not.toHaveBeenCalled();
     enablePriceMode();
     sort.sync(database, settings);
@@ -1046,6 +1046,144 @@ describe('a price range', () => {
     picker.sort.applyRange(filters() as Element, { min: 1, max: 2 });
     expect(rangeOf(filters())).toBeNull();
     expect(picker.views).toEqual([]);
+  });
+});
+
+describe('a character search', () => {
+  const people: Database = {
+    'wh-felicity-f': { price: 1.5, name: 'Фелисити', rank: 'F', manga: 'Охотник на ведьм' },
+    'ych-elka-s': { price: 9, name: 'Ёлка', rank: 'S', manga: 'Зимняя сказка' },
+    'nar-sasuke-a': { price: 5, name: 'Саске Учиха', rank: 'A', manga: 'Наруто' },
+  };
+  const slugs = ['wh-felicity-f', 'ych-elka-s', 'nar-sasuke-a', 'new-card-x'];
+  const names = ['Felicity Фелисити', 'Elka Ёлка', 'Sasuke Uchiha サスケ', 'Victor Grayan Виктор Грейон'];
+  const searchOf = (toolbar: Element | null) => toolbar?.getAttribute('data-senkutools-search') ?? null;
+
+  const searching = (query: string) => {
+    render();
+    document.body.innerHTML = `<section>${document.body.innerHTML}</section>`;
+    const harness = setup();
+    const searchFailed = vi.fn<(toolbar: Element) => void>();
+    harness.host.searchFailed = searchFailed;
+    harness.sort.sync(people, settings);
+    harness.sort.applySearch(filters() as Element, query);
+    harness.sort.sync(people, settings);
+    return { ...harness, searchFailed };
+  };
+
+  const found = (query: string): (string | undefined)[] => {
+    const { orders, rows } = searching(query);
+    rows(1, slugs, 'grid', names);
+    return orders.at(-1)?.descending.map((index) => slugs[index]) ?? [];
+  };
+
+  it('starts the view in the order of the site and sends only the rows that match, the same both ways', () => {
+    const { views, sorts, orders, rows } = searching('ск');
+    expect(searchOf(filters())).toBe('ск');
+    expect([views, sorts]).toEqual([[true], ['site']]);
+    rows(1, slugs, 'grid', names);
+    expect(orders).toEqual([{ viewId: 1, revision: 1, descending: [1, 2], ascending: [1, 2] }]);
+  });
+
+  it.each([
+    ['the name in the database', 'фелис', ['wh-felicity-f']],
+    ['the title in the database', 'ведьм', ['wh-felicity-f']],
+    ['words of the name and the title together', 'охотник ФЕЛИСИТИ', ['wh-felicity-f']],
+    ['ё written as е', 'елка', ['ych-elka-s']],
+    ['the words of the address', 'nar sasuke', ['nar-sasuke-a']],
+    ['a name the site gives in another language', 'サスケ', ['nar-sasuke-a']],
+    ['a name of a card the database lacks', 'виктор', ['new-card-x']],
+    ['words that are nowhere', 'фелисити наруто', []],
+  ])('finds a card by %s', (_way, query, expected) => {
+    expect(found(query)).toEqual(expected);
+  });
+
+  it('works together with a price range and the price sort', () => {
+    const { sort, orders, rows } = searching('ск');
+    sort.applyRange(filters() as Element, { min: 6, max: null });
+    sort.sync(people, settings);
+    rows(1, slugs, 'grid', names);
+    expect(orders.at(-1)?.descending).toEqual([1]);
+    sort.applyRange(filters() as Element, null);
+    sort.applyPriceSort(filters() as Element);
+    sort.sync(people, settings);
+    expect(orders.at(-1)).toMatchObject({ descending: [1, 2], ascending: [2, 1] });
+  });
+
+  it('sends a newer order for another text with the same view, and nothing for the same words typed another way', () => {
+    const { sort, views, orders, rows, state } = searching('фелисити');
+    rows(1, slugs, 'grid', names);
+    state('ready', 4, 4);
+    sort.applySearch(filters() as Element, '  ФЕЛИСИТИ ');
+    sort.sync(people, settings);
+    expect(orders).toHaveLength(1);
+    sort.applySearch(filters() as Element, 'саске');
+    sort.sync(people, settings);
+    expect(orders.at(-1)).toEqual({ viewId: 1, revision: 2, descending: [2], ascending: [2] });
+    expect(views).toEqual([true]);
+  });
+
+  it('ends the view when the text is cleared, unless a range still needs it', () => {
+    const { sort, views } = searching('саске');
+    sort.applyRange(filters() as Element, { min: 1, max: null });
+    sort.applySearch(filters() as Element, '   ');
+    expect(searchOf(filters())).toBeNull();
+    expect(views).toEqual([true]);
+    sort.applyRange(filters() as Element, null);
+    expect(views).toEqual([true, false]);
+  });
+
+  it('dims the list while it loads and marks the toolbar, so the field can show it', () => {
+    const { sort, rows, state } = searching('саске');
+    expect(grid()?.getAttribute('data-senkutools-sort-state')).toBe('loading');
+    expect(filters()?.getAttribute('data-senkutools-search-state')).toBe('loading');
+    rows(1, slugs, 'grid', names);
+    state('ready', 4, 4);
+    sort.sync(people, settings);
+    expect(filters()?.hasAttribute('data-senkutools-search-state')).toBe(false);
+  });
+
+  it('gives the whole list back and says so when the page cannot run the view', () => {
+    const { sort, views, state, searchFailed } = searching('саске');
+    state('failed');
+    sort.sync(people, settings);
+    expect(searchOf(filters())).toBeNull();
+    expect(views).toEqual([true, false]);
+    expect(searchFailed).toHaveBeenCalledExactlyOnceWith(filters());
+    expect(grid()?.hasAttribute('data-senkutools-sort-state')).toBe(false);
+  });
+
+  it('does not report a failed search when only a range failed', () => {
+    render();
+    const harness = setup();
+    harness.host.searchFailed = vi.fn();
+    harness.sort.applyRange(filters() as Element, { min: 1, max: 2 });
+    harness.sort.sync(people, settings);
+    harness.state('failed');
+    expect(harness.host.searchFailed).not.toHaveBeenCalled();
+  });
+
+  it('says that no character was found once the empty list is served, and takes the words of the range when only the range is on', () => {
+    const { sort, rows, state } = searching('наруто фелисити');
+    rows(1, slugs, 'grid', names);
+    state('ready', 4, 4);
+    sort.sync(people, settings);
+    const note = () => document.querySelector('.senkutools-price-filter__empty')?.textContent;
+    expect(note()).toBe('Персонаж не найден');
+    sort.applyRange(filters() as Element, { min: 500, max: null });
+    sort.applySearch(filters() as Element, '');
+    sort.sync(people, settings);
+    expect(note()).toBe('Нет карт в этом диапазоне цен');
+  });
+
+  it('ends a search in another place of the same kind, the same rule as the price sort', () => {
+    document.body.innerHTML = deckHtml() + windowHtml();
+    const { sort } = setup('picker');
+    sort.applySearch(deckToolbar() as Element, 'саске');
+    sort.sync(people, settings);
+    sort.applySearch(windowToolbar() as Element, 'фелисити');
+    expect(searchOf(deckToolbar())).toBeNull();
+    expect(searchOf(windowToolbar())).toBe('фелисити');
   });
 });
 

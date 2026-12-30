@@ -44,10 +44,16 @@ export interface ListOrders {
   ascending: number[];
 }
 
-export function listOrders(slugs: (string | null)[], priceBySlug: (slug: string) => number | null, sort: ViewSort, range: PriceRange | null): ListOrders {
+export function listOrders(
+  slugs: (string | null)[],
+  priceBySlug: (slug: string) => number | null,
+  sort: ViewSort,
+  range: PriceRange | null,
+  isNamed: (index: number) => boolean = () => true
+): ListOrders {
   const isShown = (index: number): boolean => {
     const slug = slugs[index] ?? null;
-    return range === null || isInRange(slug === null ? null : priceBySlug(slug), range);
+    return (range === null || isInRange(slug === null ? null : priceBySlug(slug), range)) && isNamed(index);
   };
   if (sort === 'site') {
     const shown = slugs.map((_slug, index) => index).filter(isShown);

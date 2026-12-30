@@ -24,6 +24,7 @@ export interface PriceState {
 export interface PriceRows {
   viewId: number;
   slugs: (string | null)[];
+  names: (string | null)[];
 }
 
 export interface PriceOrder {
@@ -55,8 +56,11 @@ const isCount = (candidate: unknown): candidate is number => typeof candidate ==
 
 const isCountList = (candidate: unknown): candidate is number[] => Array.isArray(candidate) && candidate.every(isCount);
 
-const isSlugList = (candidate: unknown): candidate is (string | null)[] =>
-  Array.isArray(candidate) && candidate.every((slug) => slug === null || typeof slug === 'string');
+const isTextList = (candidate: unknown): candidate is (string | null)[] =>
+  Array.isArray(candidate) && candidate.every((text) => text === null || typeof text === 'string');
+
+const namesFor = (slugs: readonly unknown[], names: unknown): (string | null)[] =>
+  isTextList(names) && names.length === slugs.length ? names : slugs.map(() => null);
 
 export const priceViewSignal = defineSignal<PriceSwitch>('senkutools:price-view', ({ scope, isOn, sort }) =>
   isListScope(scope) && typeof isOn === 'boolean' && VIEW_SORTS.includes(sort) ? { scope, isOn, sort: sort as ViewSort } : null
@@ -68,8 +72,8 @@ export const priceStateSignal = defineSignal<ScopedState>('senkutools:price-stat
     : null
 );
 
-export const priceRowsSignal = defineSignal<ScopedRows>('senkutools:price-rows', ({ scope, viewId, slugs }) =>
-  isListScope(scope) && isCount(viewId) && isSlugList(slugs) ? { scope, viewId, slugs } : null
+export const priceRowsSignal = defineSignal<ScopedRows>('senkutools:price-rows', ({ scope, viewId, slugs, names }) =>
+  isListScope(scope) && isCount(viewId) && isTextList(slugs) ? { scope, viewId, slugs, names: namesFor(slugs, names) } : null
 );
 
 export const priceOrderSignal = defineSignal<ScopedOrder>('senkutools:price-order', ({ scope, viewId, revision, descending, ascending }) =>

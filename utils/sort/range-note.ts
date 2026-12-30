@@ -1,14 +1,18 @@
 import { element, writeAttribute } from '../shared/dom';
 import { PRICE_EMPTY_CLASS } from '../shared/price-filter-nodes';
 
-const EMPTY_RANGE_TEXT = 'Нет карт в этом диапазоне цен';
+export const EMPTY_LIST_TEXT = {
+  search: 'Персонаж не найден',
+  range: 'Нет карт в этом диапазоне цен',
+} as const;
 
 const EMPTY_ATTRIBUTE = 'data-senkutools-price-empty';
 
-export function syncRangeNote(listArea: Element | null, isShown: boolean): void {
+export function syncEmptyNote(listArea: Element | null, text: string | null): void {
   if (!listArea) return;
-  writeAttribute(listArea, EMPTY_ATTRIBUTE, isShown ? '' : null);
+  writeAttribute(listArea, EMPTY_ATTRIBUTE, text === null ? null : '');
   const note = listArea.querySelector(`:scope > .${PRICE_EMPTY_CLASS}`);
-  if (!isShown) note?.remove();
-  else if (!note) listArea.append(element('div', PRICE_EMPTY_CLASS, EMPTY_RANGE_TEXT));
+  if (text === null) note?.remove();
+  else if (!note) listArea.append(element('div', PRICE_EMPTY_CLASS, text));
+  else if (note.textContent !== text) note.textContent = text;
 }
