@@ -13,7 +13,7 @@ flowchart TB
     BG["Background script<br/>token request, cleanup on install or update"]
     ST["storage.local<br/>settings, profileCollections"]
     DB["database.json<br/>bundled card prices"]
-    ISO["Content script, isolated world<br/>render loop, price tags, trade totals, profile chip,<br/>price sort, search keys, token bar, card poster, switches and buttons"]
+    ISO["Content script, isolated world<br/>render loop, price tags, trade totals, profile chip,<br/>price sort, name search, search keys, token bar, card poster, switches and buttons"]
     MAIN["Scripts in the page world, MAIN<br/>app-mounted, client-swap, trade-capture,<br/>avatar-confirm"]
   end
   subgraph TAB["Browser tab"]
@@ -33,10 +33,10 @@ flowchart TB
   MAIN -->|"swaps the site urql client for its own with exchanges in front, wraps fetch for trade capture, adds a router guard, opens the confirm modal"| PAGE
   PAGE -->|"GraphQL over HTTP"| API
   ISO -->|"anonymous GraphQL for the profile chip and the poster art, card images for the poster"| API
-  MAIN -->|"fetchUserCards cache misses, anonymous crawl for the price sort, reads /sw.js"| API
+  MAIN -->|"fetchUserCards cache misses, anonymous crawl for the price sort and the name search, reads /sw.js"| API
 ```
 
-## Sort by price
+## Sort by price, search by name
 
 ```mermaid
 sequenceDiagram
@@ -45,14 +45,22 @@ sequenceDiagram
   participant G as client-swap, price exchange
   participant A as Site API
   participant S as Site page
-  U->>C: picks Цене in the sort menu of a card list: profile, deck builder or a trade or forge window
+  U->>C: picks Цене in the sort menu, sets a price range or enters the name field of a card list: profile, deck builder or a trade or forge window
   C->>G: senkutools:price-view on, naming the list: grid or picker
-  G->>A: crawls the list, 100 cards a page, no token
-  G->>C: senkutools:price-rows and price-state, progress
-  C->>G: senkutools:price-order, sorted by the bundled prices
+  G->>A: reads the list from both ends at once, 200 cards a request, no token
+  G->>C: senkutools:price-rows with slugs and names, price-state with the progress
+  C->>G: senkutools:price-order, the rows that pass the name and the range, in the chosen order
   G->>S: answers that list itself, page by page from the crawl, the site client never sees it
   G->>C: senkutools:price-state ready
 ```
+
+## API request limit
+
+The site API stands behind Cloudflare, which refuses every request from an address for about ten seconds once it sends too many. The page then cannot even read who is signed in. So the page world and the content script keep one count of recent API requests, the site's own included, in `localStorage` under `senkutools:requests`, and every tab of the site shares it. The extension's own reading waits while 24 requests went out within the last 10.5 seconds, and for a whole window after a refusal. A refusal comes without CORS headers, so the page sees a network error: it counts as a refusal only when many requests went out just before it.
+
+## Prices while the page loads
+
+The content script starts with the page and draws the price tags as attributes on the cards the server sent, before the site's app takes the page over. Nothing else may touch the page until then: Vue leaves unknown attributes alone and removes unknown nodes.
 
 ## Trade totals
 
