@@ -39,6 +39,7 @@ interface SearchState {
   key: string | null;
   query: string;
   toolbar: Element | null;
+  database: Database;
 }
 
 const controls = createToolbarControls<InventorySearchControl>();
@@ -57,7 +58,7 @@ const SEARCH_PLACES: readonly SearchPlace[] = [
   },
 ];
 
-const searchStates = new Map<SearchPlace, SearchState>(SEARCH_PLACES.map((place) => [place, { key: null, query: '', toolbar: null }]));
+const searchStates = new Map<SearchPlace, SearchState>(SEARCH_PLACES.map((place) => [place, { key: null, query: '', toolbar: null, database: {} }]));
 
 function syncEmptyNote(grid: HTMLElement, text: string | null): void {
   const note = childWithClass(grid.parentElement ?? grid, EMPTY_CLASS);
@@ -71,12 +72,13 @@ function syncEmptyNote(grid: HTMLElement, text: string | null): void {
 
 function syncRows(grid: HTMLElement, query: string, database: Database): void {
   const words = searchWordsOf(query);
+  if (words.length === 0) return clearFiltering(grid);
   const rows = [...grid.querySelectorAll<HTMLElement>(`:scope > .${CARD_ROW_CLASS}`)];
   for (const row of rows) writeAttribute(row, FILTERED_ATTRIBUTE, isHiddenBySearch(words, row, database) ? '' : null);
   const isFiltered = (row: Element) => row.hasAttribute(FILTERED_ATTRIBUTE);
   const allFiltered = rows.length > 0 && rows.every(isFiltered) && isListComplete(grid);
   syncEmptyNote(grid, allFiltered ? EMPTY_SEARCH_TEXT : null);
-  if (words.length > 0) retriggerPaging(grid);
+  retriggerPaging(grid);
 }
 
 function clearFiltering(grid: HTMLElement | null): void {
@@ -134,6 +136,7 @@ const resetState = (state: SearchState): void => {
   state.key = null;
   state.query = '';
   state.toolbar = null;
+  state.database = {};
 };
 
 export function resetInventorySearchState(): void {
@@ -155,13 +158,14 @@ function syncPlace(place: SearchPlace, state: SearchState, pageDocument: Documen
     state.key = key;
     state.query = '';
   }
+  state.database = database;
   const control = controls.place(
     toolbar,
     () =>
       createControl((nextQuery) => {
         state.query = nextQuery;
         const currentGrid = pageDocument.querySelector<HTMLElement>(place.grid);
-        if (currentGrid) syncRows(currentGrid, state.query, database);
+        if (currentGrid) syncRows(currentGrid, state.query, state.database);
       }),
     place.laterControls
   );

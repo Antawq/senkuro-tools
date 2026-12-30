@@ -1,6 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { APP_MOUNTED_ATTRIBUTE } from '../utils/shared/app-mounted';
+import { rowSearchText } from '../utils/shared/card-search';
 import type { Database } from '../utils/shared/database';
 import {
   EMPTY_SEARCH_TEXT,
@@ -216,5 +217,29 @@ describe('syncInventorySearch in the deck builder', () => {
     syncInventorySearch(document, database);
     expect(findSearchInput()?.value).toBe('');
     expect(visibleDeckCards()).toHaveLength(3);
+  });
+
+  it('uses the latest synced database on input after initial sync ran with an empty database', () => {
+    syncInventorySearch(document, {});
+    syncInventorySearch(document, database);
+    const input = findSearchInput()!;
+    input.value = 'охотник';
+    input.dispatchEvent(new Event('input'));
+    const shown = [...document.querySelectorAll('.user-cards-grid > .card-collect-preview:not([data-senkutools-filtered])')].map((row) =>
+      row.getAttribute('data-id')
+    );
+    expect(shown).toEqual(['wh-felicity-f']);
+  });
+
+  it('caches rowSearchText per row and database without repeating querySelector calls, invalidating when href changes', () => {
+    const row = document.querySelector('.user-cards-grid > .card-collect-preview')!;
+    const spy = vi.spyOn(row, 'querySelector');
+    expect(rowSearchText(row, database)).toContain('охотник на ведьм');
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(rowSearchText(row, database)).toContain('охотник на ведьм');
+    expect(spy).toHaveBeenCalledTimes(1);
+    row.querySelector('a.card-collect')!.setAttribute('href', '/cards/nar-sasuke-a');
+    expect(rowSearchText(row, database)).toContain('наруто');
+    expect(spy).toHaveBeenCalledTimes(3);
   });
 });

@@ -13,8 +13,12 @@ interface PagingState {
 const parkedStates = new WeakMap<Element, PagingState>();
 const watchedSentinels = new WeakSet<Element>();
 
-export const findSentinel = (results: Element): HTMLElement | undefined =>
-  [...results.children].find((child): child is HTMLElement => child instanceof HTMLElement && !child.classList.contains(CARD_ROW_CLASS));
+export function findSentinel(results: Element): HTMLElement | undefined {
+  for (const child of results.children) {
+    if (child instanceof HTMLElement && !child.classList.contains(CARD_ROW_CLASS)) return child;
+  }
+  return undefined;
+}
 
 export const isListComplete = (results: Element): boolean => findSentinel(results) === undefined;
 
