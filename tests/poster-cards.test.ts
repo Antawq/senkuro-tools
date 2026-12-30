@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { canSelectCards, countSelectedRows, readSelectedCards } from '../utils/poster/poster-cards';
+import { canSelectCards, toPosterCards } from '../utils/poster/poster-cards';
+import { readCardRow, SELECTED_ROW } from '../utils/shared/card-rows';
 
 type FrontArt = 'image' | 'video' | 'frame' | 'missing';
 
@@ -30,28 +31,15 @@ const row = ({ slug = 'a-b-f', isSelected = true, isShard = false, tag, art = 'i
   return `<div class="${classes}"><div class="card-collect-preview__status">${status}</div>${link}</div>`;
 };
 
+const readSelectedCards = (pageDocument: Document) => toPosterCards([...pageDocument.querySelectorAll(SELECTED_ROW)].map(readCardRow));
+
 const grid = (...rows: string[]): string => `<div class="user-cards-grid">${rows.join('')}</div>`;
 
 beforeEach(() => {
   document.body.innerHTML = '';
 });
 
-describe('countSelectedRows', () => {
-  it('counts selected card and shard rows alike', () => {
-    document.body.innerHTML = grid(row({ slug: 'a-a' }), row({ slug: 'b-a', isSelected: false }), row({ slug: 'shard-a', isShard: true }));
-    expect(countSelectedRows(document)).toBe(2);
-    expect(readSelectedCards(document)).toHaveLength(2);
-  });
-
-  it('is zero when nothing is selected or the page has no grid', () => {
-    document.body.innerHTML = grid(row({ isSelected: false }));
-    expect(countSelectedRows(document)).toBe(0);
-    document.body.innerHTML = '';
-    expect(countSelectedRows(document)).toBe(0);
-  });
-});
-
-describe('readSelectedCards', () => {
+describe('the cards of a poster', () => {
   it('returns only the selected rows of the grid, in page order', () => {
     document.body.innerHTML = grid(
       row({ slug: 'first-s' }),

@@ -1,4 +1,4 @@
-import { slugFromHref } from '../shared/cards';
+import { readCardRow } from '../shared/card-rows';
 import { debugLogger } from '../shared/debug';
 import { MODAL } from '../shared/trade-modal';
 import type { CardRef, Side } from '../shared/trade-value';
@@ -53,13 +53,7 @@ const askReplayOnce = (store: TradeStore) => {
   document.dispatchEvent(new CustomEvent(REPLAY_EVENT));
 };
 
-const readCard = (preview: Element): CardRef => ({
-  slug: slugFromHref(preview.querySelector('a.card-collect')?.getAttribute('href')),
-  quantity: Number.parseInt(preview.querySelector('.card-collect-preview__status')?.textContent ?? '', 10) || 1,
-  shard: preview.classList.contains('card-collect-preview--shard'),
-});
-
-const readCards = (root: Element | null | undefined): CardRef[] => (root ? [...root.querySelectorAll('.card-collect-preview')].map(readCard) : []);
+const readCards = (root: Element | null | undefined): CardRef[] => (root ? [...root.querySelectorAll('.card-collect-preview')].map(readCardRow) : []);
 
 const numberIn = (el: Element | null | undefined): number => Number(/\d+/.exec(el?.textContent ?? '')?.[0] ?? 0);
 

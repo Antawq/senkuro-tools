@@ -8,6 +8,7 @@ import { APP_MOUNTED_EVENT, publishAppMounted } from '../utils/shared/app-mounte
 import type { PageWindow } from '../utils/shared/page-window';
 import { LIST_VIEW_ATTRIBUTE, LIST_VIEW_PROTOCOL, listOrderSignal, listRowsSignal, listStateSignal, listViewSignal } from '../utils/shared/list-signal';
 import { GUARD_ATTRIBUTE, GUARD_READY, refreshRequestSignal, refreshResultSignal } from '../utils/shared/refresh-signal';
+import { keptRowsSignal, SELECTION_CHANGED_EVENT } from '../utils/shared/selection-signal';
 import { REPLAY_EVENT, TRADES_EVENT, createTradeStore, installCapture, listenForTrades } from '../utils/trades/trade-capture';
 
 const createPage = (): PageWindow => new Window({ url: 'https://senkuro.me/users/sena/cards' }) as unknown as PageWindow;
@@ -28,7 +29,7 @@ const trade = {
 };
 
 describe('cross-world events', () => {
-  it('keep the ten event names', () => {
+  it('keep the twelve event names', () => {
     expect([
       APP_MOUNTED_EVENT,
       listViewSignal.name,
@@ -40,6 +41,8 @@ describe('cross-world events', () => {
       searchSignal.name,
       TRADES_EVENT,
       REPLAY_EVENT,
+      keptRowsSignal.name,
+      SELECTION_CHANGED_EVENT,
     ]).toEqual([
       'senkutools:app-mounted',
       'senkutools:price-view',
@@ -51,6 +54,8 @@ describe('cross-world events', () => {
       'senkutools:search',
       'senkutools:trades',
       'senkutools:trades-replay',
+      'senkutools:kept-rows',
+      'senkutools:selection-changed',
     ]);
   });
 

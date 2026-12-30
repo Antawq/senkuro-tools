@@ -12,6 +12,7 @@ import '@/assets/site-fixes.css';
 import '@/assets/token-bar.css';
 import '@/assets/trade-summary.css';
 import '@/assets/trade-meta.css';
+import '@/assets/selection.css';
 import '@/assets/poster.css';
 import '@/assets/catalog.css';
 import { defineContentScript } from '#imports';
@@ -30,6 +31,7 @@ import { installCardLists } from './card-lists';
 import { createCatalogFeatures } from './catalogs';
 import type { PageHost } from './page-host';
 import { installProfile } from './profile';
+import { installSelection } from './selection';
 import { installSiteSearch } from './site-search';
 import { installTradeTotals } from './trade-totals';
 
@@ -73,6 +75,7 @@ export default defineContentScript({
       installTradeTotals(host),
       ...installProfile(host),
       ...installCardLists(host),
+      ...installSelection(host),
       ...createCatalogFeatures(),
     ]);
     const settingHandlers = createSettingHandlers(host, badges, page);

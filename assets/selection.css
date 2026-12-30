@@ -1,0 +1,95 @@
+.user-cards-grid > [data-senkutools-kept],
+.user-cards-grid[data-senkutools-selection='only'] > :not(.user-card--selected) {
+  display: none;
+}
+
+.user-cards-grid[data-senkutools-selection='only'] > .user-card--selected {
+  display: block;
+}
+
+.senkutools-selection {
+  --senkutools-site-nav: 70px;
+
+  position: sticky;
+  bottom: calc(var(--senkutools-site-nav) + 8px + env(safe-area-inset-bottom));
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 16px;
+  padding: 8px;
+  border: 1px solid var(--border-secondary);
+  border-radius: var(--border-radius-lg);
+  background: var(--bg-other, var(--senkuro-fallback-surface));
+  box-shadow: 0 4px 16px var(--senkutools-poster-shadow);
+}
+
+.senkutools-selection-summary {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.senkutools-selection-summary__value {
+  color: var(--text-secondary);
+  font-size: 1.4rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.senkutools-selection > .senkutools-selection-summary {
+  padding-inline: 8px 0;
+}
+
+.senkutools-selection-note {
+  margin-top: 20px;
+  color: var(--text-tertiary);
+}
+
+.client-body__aside:has(> .senkutools-selection-window) {
+  align-self: stretch;
+}
+
+.client-body__aside:has(> .senkutools-selection-window) > :not(.senkutools-selection-window) {
+  display: none;
+}
+
+.client-body__aside > .senkutools-selection-window {
+  --senkutools-window-inset: 12px;
+  --senkutools-site-header: 57px;
+
+  position: sticky;
+  top: calc(var(--senkutools-site-header) + var(--senkutools-window-inset));
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - var(--senkutools-site-header) - 2 * var(--senkutools-window-inset));
+  padding: 16px 0 0;
+  overflow: hidden;
+}
+
+.senkutools-selection-window__header {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  padding: 0 16px 12px;
+}
+
+.senkutools-selection-window__cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 8px;
+  padding: 4px 6px 16px 16px;
+  overflow-y: scroll;
+}
+
+.senkutools-selection-window__card {
+  position: relative;
+  min-width: 0;
+}
+
+.senkutools-selection-window__card .senkuro-copy-btn {
+  display: none;
+}
+
+:is(.senkutools-selection, .senkutools-selection-window) .button[hidden] {
+  display: none;
+}

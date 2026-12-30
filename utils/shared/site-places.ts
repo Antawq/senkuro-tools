@@ -6,4 +6,5 @@ export const WINDOW = '.modal-content';
 export const TRADE_WINDOW = `${WINDOW}--trade`;
 export const TRADE_WINDOW_TOOLBAR = '.modal-trade__header-form';
 export const LIST_TOOLBARS = [USER_CARD_FILTERS, DECK_TOOLBAR, TRADE_WINDOW_TOOLBAR].join(', ');
+export const SIDE_COLUMN = '.client-body__aside';
 export const CATALOG = '.catalog-cnt';

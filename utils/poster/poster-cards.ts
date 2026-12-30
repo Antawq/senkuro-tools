@@ -1,5 +1,5 @@
-import { CARD_LINK, CARD_ROW_CLASS, slugFromHref } from '../shared/cards';
-import { CARD_GRID } from '../shared/site-places';
+import { selectionKeyOf } from '../shared/selection-signal';
+import type { CardRef } from '../shared/trade-value';
 
 export interface SelectedCard {
   slug: string;
@@ -7,31 +7,16 @@ export interface SelectedCard {
   shard?: boolean;
 }
 
-export const SELECTED_ROW_SELECTOR = `${CARD_GRID} > .${CARD_ROW_CLASS}.user-card--selected`;
-
-const SHARD_ROW_CLASS = `${CARD_ROW_CLASS}--shard`;
-const QUANTITY_TAG = `.${CARD_ROW_CLASS}__status .tag`;
 const MORE_OPTIONS_BUTTON = 'button[aria-label="more options"]';
 
-const quantityOf = (row: Element): number => {
-  const count = Number.parseInt(String(row.querySelector(QUANTITY_TAG)?.textContent), 10);
-  return Number.isNaN(count) ? 1 : count;
-};
-
-export function readSelectedCards(pageDocument: Document): SelectedCard[] {
+export function toPosterCards(cards: readonly CardRef[]): SelectedCard[] {
   const seen = new Set<string>();
-  return [...pageDocument.querySelectorAll(SELECTED_ROW_SELECTOR)].flatMap((row) => {
-    const link = row.querySelector(CARD_LINK);
-    const slug = slugFromHref(link?.getAttribute('href'));
-    if (!link || !slug) return [];
-    const isShard = row.classList.contains(SHARD_ROW_CLASS);
-    const key = `${isShard ? '1' : '0'}:${slug}`;
-    if (seen.has(key)) return [];
+  return cards.flatMap(({ slug, quantity, shard }) => {
+    const key = selectionKeyOf(slug, shard);
+    if (!slug || seen.has(key)) return [];
     seen.add(key);
-    return [isShard ? { slug, quantity: quantityOf(row), shard: true } : { slug, quantity: quantityOf(row) }];
+    return [shard ? { slug, quantity, shard } : { slug, quantity }];
   });
 }
-
-export const countSelectedRows = (pageDocument: Document): number => pageDocument.querySelectorAll(SELECTED_ROW_SELECTOR).length;
 
 export const canSelectCards = (toolbar: Element): boolean => toolbar.querySelector(MORE_OPTIONS_BUTTON) !== null;

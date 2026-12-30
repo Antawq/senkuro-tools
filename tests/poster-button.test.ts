@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { APP_MOUNTED_ATTRIBUTE } from '../utils/shared/app-mounted';
+import { readCardRow, SELECTED_ROW } from '../utils/shared/card-rows';
 import type { SelectedCard } from '../utils/poster/poster-cards';
-import { POSTER_BUTTON_TEXT, POSTER_CONTROL_CLASS, syncPosterButton, type PosterButtonHost } from '../utils/poster/poster-button';
+import { POSTER_BUTTON_TEXT, POSTER_CONTROL_CLASS, findPosterAction, syncPosterButton, type PosterButtonHost } from '../utils/poster/poster-button';
 
 const FRONT = '<div class="card-collect__front"><img class="card-collect__img" alt="Card"></div>';
 
@@ -28,7 +29,6 @@ const openPage = (path: string, rows: string, hasSelectionMenu = true): void => 
   document.body.innerHTML = pageOf(rows, hasSelectionMenu);
 };
 
-const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 const controls = (): NodeListOf<HTMLElement> => document.querySelectorAll<HTMLElement>(`.${POSTER_CONTROL_CLASS}`);
 const trigger = (): HTMLButtonElement => {
   const button = document.querySelector<HTMLButtonElement>('.senkutools-poster__trigger');
@@ -41,7 +41,8 @@ const rowElements = (): HTMLElement[] => [...document.querySelectorAll<HTMLEleme
 
 const hostOf = () => {
   const openDialog = vi.fn<(cards: readonly SelectedCard[], profileSlug: string) => void>();
-  const host: PosterButtonHost = { openDialog };
+  const readCards = () => [...document.querySelectorAll(SELECTED_ROW)].map(readCardRow);
+  const host: PosterButtonHost = { readCards, openDialog };
   return { host, openDialog };
 };
 
@@ -135,89 +136,30 @@ describe('syncPosterButton', () => {
     expect(controls()).toHaveLength(0);
   });
 
-  it('rebuilds the button for another profile on the same bar', () => {
+  it('works for the profile the page shows, on the same bar too', () => {
     openPage('/users/sena/cards', rowOf('alpha-s', { isSelected: true }));
     syncPosterButton(document, rig.host);
-    expect(controls()[0]?.dataset.senkutoolsSlug).toBe('sena');
     window.history.pushState({}, '', '/users/miha/cards');
     syncPosterButton(document, rig.host);
     expect(controls()).toHaveLength(1);
-    expect(controls()[0]?.dataset.senkutoolsSlug).toBe('miha');
     trigger().click();
     expect(rig.openDialog.mock.calls[0]?.[1]).toBe('miha');
   });
 });
 
 describe('selection dot', () => {
-  it('follows the selection class of the rows', async () => {
+  const hasDot = () => trigger().classList.contains('button--chip');
+
+  it('is there while a card is selected', () => {
     openPage('/users/sena/cards', rowOf('alpha-s') + rowOf('beta-a'));
     syncPosterButton(document, rig.host);
-    expect(trigger().classList.contains('button--chip')).toBe(false);
+    expect(hasDot()).toBe(false);
     rowElements()[0]?.classList.add('user-card--selected');
-    await settle();
-    expect(trigger().classList.contains('button--chip')).toBe(true);
+    syncPosterButton(document, rig.host);
+    expect(hasDot()).toBe(true);
     rowElements()[0]?.classList.remove('user-card--selected');
-    await settle();
-    expect(trigger().classList.contains('button--chip')).toBe(false);
-  });
-
-  it('follows selected rows that are added to or removed from the grid', async () => {
-    openPage('/users/sena/cards', rowOf('alpha-s'));
     syncPosterButton(document, rig.host);
-    const grid = document.querySelector('.user-cards-grid') as HTMLElement;
-    grid.insertAdjacentHTML('beforeend', rowOf('beta-a', { isSelected: true }));
-    await settle();
-    expect(trigger().classList.contains('button--chip')).toBe(true);
-    grid.lastElementChild?.remove();
-    await settle();
-    expect(trigger().classList.contains('button--chip')).toBe(false);
-  });
-
-  it('keeps one observer while the grid and the button stay the same', () => {
-    openPage('/users/sena/cards', rowOf('alpha-s'));
-    syncPosterButton(document, rig.host);
-    const disconnect = vi.spyOn(MutationObserver.prototype, 'disconnect');
-    syncPosterButton(document, rig.host);
-    syncPosterButton(document, rig.host);
-    const disconnectCount = disconnect.mock.calls.length;
-    disconnect.mockRestore();
-    expect(disconnectCount).toBe(0);
-  });
-
-  it('shows the dot for a selection that was made before the button was drawn', () => {
-    openPage('/users/sena/cards', rowOf('alpha-s', { isSelected: true }));
-    syncPosterButton(document, rig.host);
-    expect(trigger().classList.contains('button--chip')).toBe(true);
-  });
-
-  it('keeps following after the site replaces the grid', async () => {
-    openPage('/users/sena/cards', rowOf('alpha-s'));
-    syncPosterButton(document, rig.host);
-    const oldGrid = document.querySelector('.user-cards-grid') as HTMLElement;
-    const newGrid = document.createElement('div');
-    newGrid.className = 'user-cards-grid';
-    newGrid.innerHTML = rowOf('gamma-b');
-    oldGrid.replaceWith(newGrid);
-    syncPosterButton(document, rig.host);
-    newGrid.children[0]?.classList.add('user-card--selected');
-    await settle();
-    expect(trigger().classList.contains('button--chip')).toBe(true);
-    oldGrid.innerHTML = rowOf('stale-c', { isSelected: true });
-    newGrid.children[0]?.classList.remove('user-card--selected');
-    await settle();
-    expect(trigger().classList.contains('button--chip')).toBe(false);
-  });
-
-  it('stops following when the button is removed', async () => {
-    openPage('/users/sena/cards', rowOf('alpha-s'));
-    syncPosterButton(document, rig.host);
-    const button = trigger();
-    const grid = document.querySelector('.user-cards-grid') as HTMLElement;
-    window.history.pushState({}, '', '/users/sena');
-    syncPosterButton(document, rig.host);
-    grid.children[0]?.classList.add('user-card--selected');
-    await settle();
-    expect(button.classList.contains('button--chip')).toBe(false);
+    expect(hasDot()).toBe(false);
   });
 });
 
@@ -253,30 +195,6 @@ describe('pressing the button', () => {
     expect(panel().hidden).toBe(true);
   });
 
-  it('combines cards selected on the cards tab with shards selected on the shards tab, and clears both when user-actions is dismissed', async () => {
-    openPage('/users/sena/cards', rowOf('alpha-s', { isSelected: true }) + rowOf('beta-a'));
-    const actions = document.createElement('div');
-    actions.id = 'user-actions';
-    document.body.append(actions);
-    syncPosterButton(document, rig.host);
-    const grid = document.querySelector('.user-cards-grid') as HTMLElement;
-    grid.innerHTML = rowOf('shard-b', { isSelected: true, isShard: true }) + rowOf('shard-c', { isShard: true });
-    await settle();
-    expect(trigger().classList.contains('button--chip')).toBe(true);
-    trigger().click();
-    expect(rig.openDialog).toHaveBeenCalledWith(
-      [
-        { slug: 'alpha-s', quantity: 1 },
-        { slug: 'shard-b', quantity: 1, shard: true },
-      ],
-      'sena'
-    );
-    grid.innerHTML = rowOf('shard-b', { isShard: true }) + rowOf('shard-c', { isShard: true });
-    actions.remove();
-    syncPosterButton(document, rig.host);
-    expect(trigger().classList.contains('button--chip')).toBe(false);
-  });
-
   it('keeps mixed cards and shards in page order when both appear in the same grid', () => {
     openPage('/users/sena/cards', rowOf('shard-a', { isSelected: true, isShard: true }) + rowOf('card-b', { isSelected: true }));
     syncPosterButton(document, rig.host);
@@ -290,15 +208,6 @@ describe('pressing the button', () => {
     );
   });
 
-  it('clears the remembered selection when the grid becomes empty without user-actions', () => {
-    openPage('/users/sena/cards', rowOf('alpha-s', { isSelected: true }));
-    syncPosterButton(document, rig.host);
-    const grid = document.querySelector('.user-cards-grid') as HTMLElement;
-    grid.innerHTML = '';
-    syncPosterButton(document, rig.host);
-    expect(trigger().classList.contains('button--chip')).toBe(false);
-  });
-
   it('closes the explanation and opens the dialog once a card is selected', () => {
     openPage('/users/sena/cards', rowOf('alpha-s'));
     syncPosterButton(document, rig.host);
@@ -307,5 +216,15 @@ describe('pressing the button', () => {
     trigger().click();
     expect(rig.openDialog).toHaveBeenCalledTimes(1);
     expect(panel().hidden).toBe(true);
+  });
+});
+
+describe('the poster from the bar of the selection', () => {
+  it('opens the same dialog, and is not offered where there is no poster button', () => {
+    openPage('/users/sena/cards', rowOf('alpha-s', { isSelected: true }));
+    findPosterAction(document, rig.host)?.();
+    expect(rig.openDialog).toHaveBeenCalledWith([{ slug: 'alpha-s', quantity: 1 }], 'sena');
+    openPage('/users/other/cards', rowOf('alpha-s', { isSelected: true }), false);
+    expect(findPosterAction(document, rig.host)).toBeNull();
   });
 });

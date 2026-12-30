@@ -1,0 +1,182 @@
+import { isAppMounted } from '../shared/app-mounted';
+import { CARD_ROW, isSelectedRow, readCardRow, SELECTED_ROW } from '../shared/card-rows';
+import { writeAttribute } from '../shared/dom';
+import type { PageInputs } from '../shared/page-loop';
+import { PRICE_EMPTY_CLASS } from '../shared/price-filter-nodes';
+import { keptRowsSignal, SELECTION_CHANGED_EVENT, selectionKeyOf } from '../shared/selection-signal';
+import { CARD_GRID, SIDE_COLUMN } from '../shared/site-places';
+import { valueSide, type CardRef } from '../shared/trade-value';
+import type { SelectionSummary } from './selection-head';
+import { createSelectionBar, syncSelectionNote, type SelectionBar } from './selection-bar';
+import { createSelectionWindow, type SelectedRow, type SelectionWindow } from './selection-window';
+
+const KEPT_ATTRIBUTE = 'data-senkutools-kept';
+const VIEW_ATTRIBUTE = 'data-senkutools-selection';
+const ONLY_SELECTED = 'only';
+const WIDE_PAGE = '(min-width: 992px)';
+
+export interface SelectionHost {
+  schedule: () => void;
+  findPosterAction: () => (() => void) | null;
+}
+
+export interface Selection {
+  sync: (inputs: PageInputs) => void;
+  readCards: () => CardRef[];
+  handleKeptRows: (event: Event) => void;
+  handleClick: (event: Event) => void;
+  dispose: () => void;
+}
+
+interface SelectionState {
+  pageDocument: Document;
+  host: SelectionHost;
+  inputs: PageInputs | null;
+  order: string[];
+  keptCount: number;
+  isOnlySelected: boolean;
+  anchor: Element | null;
+  watchedGrid: Element | null;
+  watch: MutationObserver;
+  widePage: MediaQueryList | null;
+  bar: SelectionBar;
+  selectionWindow: SelectionWindow;
+}
+
+const isKept = (row: Element): boolean => row.hasAttribute(KEPT_ATTRIBUTE);
+
+const cardRowsOf = ({ pageDocument }: SelectionState): HTMLElement[] => [...pageDocument.querySelectorAll<HTMLElement>(CARD_ROW)];
+
+const press = (row: Element | undefined): void => void row?.dispatchEvent(new MouseEvent('click', { bubbles: false, cancelable: true }));
+
+const keyOf = (row: Element): string => {
+  const { slug, shard } = readCardRow(row);
+  return selectionKeyOf(slug, shard);
+};
+
+function watchGrid(state: SelectionState, grid: Element | null): void {
+  if (state.watchedGrid === grid) return;
+  state.watch.disconnect();
+  state.watchedGrid = grid;
+  if (grid) state.watch.observe(grid, { subtree: true, attributeFilter: ['class'] });
+}
+
+function markKept(state: SelectionState, rows: HTMLElement[]): void {
+  const firstKept = rows.length - state.keptCount;
+  rows.forEach((row, index) => writeAttribute(row, KEPT_ATTRIBUTE, index >= firstKept ? '' : null));
+}
+
+function returnUnselected(state: SelectionState, rows: HTMLElement[]): void {
+  if (!rows.some((row) => isKept(row) && !isSelectedRow(row))) return;
+  state.keptCount = 0;
+  state.pageDocument.dispatchEvent(new CustomEvent(SELECTION_CHANGED_EVENT));
+}
+
+function inOrder(state: SelectionState): SelectedRow[] {
+  const rowByKey = new Map([...state.pageDocument.querySelectorAll<HTMLElement>(SELECTED_ROW)].map((row) => [keyOf(row), row]));
+  state.order = [...new Set([...state.order.filter((key) => rowByKey.has(key)), ...rowByKey.keys()])];
+  return state.order.flatMap((key) => {
+    const row = rowByKey.get(key);
+    return row ? [{ key, row }] : [];
+  });
+}
+
+const readCards = (state: SelectionState): CardRef[] => inOrder(state).map(({ row }) => readCardRow(row));
+
+const findRow = (state: SelectionState, key: string): HTMLElement | undefined => inOrder(state).find((selected) => selected.key === key)?.row;
+
+const clearSelection = (state: SelectionState): void => inOrder(state).forEach(({ row }) => press(row));
+
+function toggleView(state: SelectionState): void {
+  state.isOnlySelected = !state.isOnlySelected;
+  if (state.inputs) syncSelection(state, state.inputs);
+}
+
+function closeSelection(state: SelectionState, grid: Element | null): void {
+  state.isOnlySelected = false;
+  if (grid) writeAttribute(grid, VIEW_ATTRIBUTE, null);
+  syncSelectionNote(grid, false);
+  state.bar.remove();
+  state.selectionWindow.remove();
+}
+
+function openSelection(state: SelectionState, grid: Element, selected: SelectedRow[], { database, settings }: PageInputs): void {
+  const summary: SelectionSummary = {
+    count: selected.length,
+    value: valueSide({ cards: selected.map(({ row }) => readCardRow(row)), hidden: 0 }, database, settings),
+    clear: () => clearSelection(state),
+    openPoster: state.host.findPosterAction(),
+  };
+  const column = state.widePage?.matches ? state.pageDocument.querySelector(SIDE_COLUMN) : null;
+  if (column) {
+    state.isOnlySelected = false;
+    state.bar.remove();
+    state.selectionWindow.sync(column, { ...summary, rows: selected, remove: (key) => press(findRow(state, key)) });
+  } else {
+    state.selectionWindow.remove();
+    state.bar.sync(grid, { ...summary, isOnlySelected: state.isOnlySelected, toggleView: () => toggleView(state) });
+  }
+  writeAttribute(grid, VIEW_ATTRIBUTE, state.isOnlySelected ? ONLY_SELECTED : null);
+}
+
+function syncSelection(state: SelectionState, inputs: PageInputs): void {
+  state.inputs = inputs;
+  const grid = state.pageDocument.querySelector<HTMLElement>(CARD_GRID);
+  watchGrid(state, grid);
+  const rows = cardRowsOf(state);
+  const selected = inOrder(state);
+  markKept(state, rows);
+  returnUnselected(state, rows);
+  if (!grid || selected.length === 0 || !isAppMounted(state.pageDocument)) return closeSelection(state, grid);
+  openSelection(state, grid, selected, inputs);
+  const isExplained = state.pageDocument.querySelector(`.${PRICE_EMPTY_CLASS}`) !== null;
+  syncSelectionNote(grid, !state.isOnlySelected && !isExplained && rows.every(isKept));
+}
+
+function selectRange(state: SelectionState, target: Element, anchor: Element): void {
+  const rows = cardRowsOf(state).filter((row) => row === target || row === anchor || !isKept(row));
+  const [first = 0, last = 0] = [rows.indexOf(anchor as HTMLElement), rows.indexOf(target as HTMLElement)].sort((left, right) => left - right);
+  for (const row of rows.slice(first, last + 1)) if (!isSelectedRow(row)) press(row);
+}
+
+function handleCardClick(state: SelectionState, event: Event): void {
+  if (!event.isTrusted || !(event instanceof MouseEvent) || !(event.target instanceof Element)) return;
+  const row = event.target.closest(CARD_ROW);
+  if (!row) return;
+  const { anchor } = state;
+  state.anchor = row;
+  if (!event.shiftKey || !anchor?.isConnected || state.pageDocument.querySelector(SELECTED_ROW) === null) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  selectRange(state, row, anchor);
+}
+
+export function createSelection(pageDocument: Document, host: SelectionHost): Selection {
+  const state: SelectionState = {
+    pageDocument,
+    host,
+    inputs: null,
+    order: [],
+    keptCount: 0,
+    isOnlySelected: false,
+    anchor: null,
+    watchedGrid: null,
+    watch: new MutationObserver(host.schedule),
+    widePage: pageDocument.defaultView?.matchMedia(WIDE_PAGE) ?? null,
+    bar: createSelectionBar(),
+    selectionWindow: createSelectionWindow(),
+  };
+  state.widePage?.addEventListener('change', host.schedule);
+  return {
+    sync: (inputs) => syncSelection(state, inputs),
+    readCards: () => readCards(state),
+    handleKeptRows: (event) => {
+      state.keptCount = keptRowsSignal.read(event)?.count ?? state.keptCount;
+    },
+    handleClick: (event) => handleCardClick(state, event),
+    dispose: () => {
+      state.watch.disconnect();
+      state.widePage?.removeEventListener('change', host.schedule);
+    },
+  };
+}
