@@ -121,14 +121,17 @@
 
 .client-body__aside > .senkutools-selection-window {
   --senkutools-window-inset: 12px;
+  --senkutools-window-padding: 16px;
+  --senkutools-window-gap: 8px;
   --senkutools-site-header: 57px;
 
   position: sticky;
   top: calc(var(--senkutools-site-header) + var(--senkutools-window-inset));
   display: flex;
   flex-direction: column;
+  container-type: inline-size;
   max-height: calc(100dvh - var(--senkutools-site-header) - 2 * var(--senkutools-window-inset));
-  padding: 16px 0 0;
+  padding: var(--senkutools-window-padding) 0 0;
   overflow: hidden;
 }
 
@@ -136,20 +139,20 @@
   display: flex;
   gap: 4px;
   align-items: center;
-  padding: 0 16px 12px;
+  padding: 0 var(--senkutools-window-padding) 12px;
 }
 
 .senkutools-selection-window > .senkutools-selection-found {
   width: auto;
-  margin: 0 16px 12px;
+  margin: 0 var(--senkutools-window-padding) 12px;
 }
 
 .senkutools-selection-window > .senkutools-selection-window__cards {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px 8px;
-  padding: 4px 6px 16px 16px;
-  overflow-y: scroll;
+  grid-template-columns: repeat(2, calc((100cqi - 2 * var(--senkutools-window-padding) - var(--senkutools-window-gap)) / 2));
+  gap: 12px var(--senkutools-window-gap);
+  padding: 4px 0 16px var(--senkutools-window-padding);
+  overflow-y: auto;
 }
 
 .senkutools-selection-window__card {
