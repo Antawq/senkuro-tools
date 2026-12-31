@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 
-import { forgetCollection, readCollection, saveCollection, type Collection } from '../utils/profile/profile-store';
-import { MS_PER_MINUTE } from '../utils/shared/time';
+import { isOld, outdateCollection, readCollection, saveCollection, type Collection } from '../utils/profile/profile-store';
+import { MS_PER_DAY, MS_PER_MINUTE } from '../utils/shared/time';
 
 const collection = (over: Partial<Collection> = {}): Collection => ({
   at: Date.now(),
@@ -11,7 +11,9 @@ const collection = (over: Partial<Collection> = {}): Collection => ({
   ...over,
 });
 
-const stale = () => Date.now() - 11 * MS_PER_MINUTE;
+const expired = () => Date.now() - 31 * MS_PER_DAY;
+
+const storedSlugs = async () => Object.keys((await fakeBrowser.storage.local.get('profileCollections')).profileCollections as object);
 
 beforeEach(() => {
   fakeBrowser.reset();
@@ -25,16 +27,24 @@ describe('profile store', () => {
     expect(await readCollection('chu')).toBeNull();
   });
 
-  it('forgets a collection started more than ten minutes ago', async () => {
-    await saveCollection('phaivroh', collection({ at: stale() }));
+  it('keeps a collection for a month and calls it old after ten minutes', async () => {
+    const minutesAgo = (minutes: number) => collection({ at: Date.now() - minutes * MS_PER_MINUTE });
+    expect([minutesAgo(9), minutesAgo(11), collection({ isOutdated: true })].map(isOld)).toEqual([false, true, true]);
+    await saveCollection('phaivroh', collection({ at: Date.now() - 29 * MS_PER_DAY }));
+    expect(await readCollection('phaivroh')).not.toBeNull();
+    await saveCollection('phaivroh', collection({ at: expired() }));
     expect(await readCollection('phaivroh')).toBeNull();
   });
 
   it('drops the expired collections of other profiles when it saves', async () => {
-    await saveCollection('old', collection({ at: stale() }));
+    await saveCollection('old', collection({ at: expired() }));
     await saveCollection('phaivroh', collection());
-    const { profileCollections } = await fakeBrowser.storage.local.get('profileCollections');
-    expect(Object.keys(profileCollections as object)).toEqual(['phaivroh']);
+    expect(await storedSlugs()).toEqual(['phaivroh']);
+  });
+
+  it('keeps the ten collections counted last', async () => {
+    for (let index = 0; index < 12; index++) await saveCollection(`user${index}`, collection({ at: Date.now() - (12 - index) * MS_PER_MINUTE }));
+    expect((await storedSlugs()).toSorted()).toEqual(Array.from({ length: 10 }, (_, index) => `user${index + 2}`).toSorted());
   });
 
   it('ignores entries it cannot read', async () => {
@@ -49,21 +59,17 @@ describe('profile store', () => {
     expect((await readCollection('whole'))?.cards).toHaveLength(1);
   });
 
-  it('forgets one profile, whatever its state, and keeps the others', async () => {
+  it('marks one profile as outdated, keeps its cards and leaves the others alone', async () => {
     await saveCollection('phaivroh', collection());
     await saveCollection('chu', collection({ userId: 'u2' }));
-    await forgetCollection('phaivroh');
-    expect(await readCollection('phaivroh')).toBeNull();
-    expect(await readCollection('chu')).toEqual(expect.objectContaining({ userId: 'u2' }));
-    const { profileCollections } = await fakeBrowser.storage.local.get('profileCollections');
-    expect(Object.keys(profileCollections as object)).toEqual(['chu']);
+    await outdateCollection('phaivroh');
+    expect(await readCollection('phaivroh')).toEqual(collection({ at: expect.any(Number) as number, isOutdated: true }));
+    expect((await readCollection('chu'))?.isOutdated).toBeUndefined();
   });
 
-  it('has nothing to forget for a profile it never stored, and leaves the rest as it was', async () => {
-    await forgetCollection('nobody');
-    expect(await readCollection('nobody')).toBeNull();
+  it('has nothing to mark for a profile it never stored', async () => {
     await saveCollection('chu', collection());
-    await forgetCollection('nobody');
-    expect(await readCollection('chu')).not.toBeNull();
+    await outdateCollection('nobody');
+    expect(await storedSlugs()).toEqual(['chu']);
   });
 });

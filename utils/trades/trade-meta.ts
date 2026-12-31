@@ -1,8 +1,8 @@
 import { element } from '../shared/dom';
+import { formatMoment, LOCALE } from '../shared/moments';
 import { scheduleIcon } from '../shared/svg';
 import type { Trade } from './trade-capture';
 
-const LOCALE = 'ru-RU';
 const CREATED_WORD = 'создан';
 const TIME_CLASS = 'senkutools-trade-time';
 const TIME_LABEL_CLASS = `${TIME_CLASS}__label`;
@@ -40,27 +40,9 @@ export function parseIso(iso: string): Date {
   return new Date(normalized);
 }
 
-export function formatTradeDate(iso: string, now: Date = new Date()): string {
+export function formatTradeDate(iso: string, now?: Date): string {
   const date = parseIso(iso);
-  if (Number.isNaN(date.getTime())) return '';
-  const isSameDay = date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() && date.getDate() === now.getDate();
-  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
-  const isYesterday = date.getFullYear() === yesterday.getFullYear() && date.getMonth() === yesterday.getMonth() && date.getDate() === yesterday.getDate();
-
-  const timeOfDay = date.toLocaleTimeString(LOCALE, {
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-  if (isSameDay) return `сегодня, ${timeOfDay}`;
-  if (isYesterday) return `вчера, ${timeOfDay}`;
-
-  const isSameYear = date.getFullYear() === now.getFullYear();
-  const shortDate = date.toLocaleDateString(LOCALE, {
-    day: 'numeric',
-    month: 'short',
-    ...(isSameYear ? {} : { year: 'numeric' }),
-  });
-  return `${shortDate}, ${timeOfDay}`;
+  return Number.isNaN(date.getTime()) ? '' : formatMoment(date, now);
 }
 
 export function formatFullTradeDate(iso: string): string {

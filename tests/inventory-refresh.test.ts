@@ -23,8 +23,8 @@ interface Rig {
   host: RefreshHost;
   calls: string[];
   answerRefresh: (outcome: RefreshOutcome) => void;
-  finishForgetting: () => void;
-  failForgetting: (error: unknown) => void;
+  finishOutdating: () => void;
+  failOutdating: (error: unknown) => void;
 }
 
 const createRig = ({ isReady = true }: { isReady?: boolean } = {}): Rig => {
@@ -40,17 +40,16 @@ const createRig = ({ isReady = true }: { isReady?: boolean } = {}): Rig => {
         answer = resolve;
       });
     }),
-    forget: vi.fn((slug: string) => {
-      calls.push(`forget ${slug}`);
+    outdate: vi.fn((slug: string) => {
+      calls.push(`outdate ${slug}`);
       return new Promise<void>((resolve, reject) => {
         finish = resolve;
         fail = reject;
       });
     }),
     reload: vi.fn(() => void calls.push('reload')),
-    redraw: vi.fn(() => void calls.push('redraw')),
   };
-  return { host, calls, answerRefresh: (outcome) => answer(outcome), finishForgetting: () => finish(), failForgetting: (error) => fail(error) };
+  return { host, calls, answerRefresh: (outcome) => answer(outcome), finishOutdating: () => finish(), failOutdating: (error) => fail(error) };
 };
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -214,46 +213,46 @@ describe('pressing it', () => {
     expect(findRefreshButton()?.getAttribute('aria-busy')).toBe('true');
     expect(calls).toEqual(['refresh']);
     await settle();
-    expect(host.forget).not.toHaveBeenCalled();
+    expect(host.outdate).not.toHaveBeenCalled();
     answerRefresh('done');
     await settle();
-    expect(calls).toEqual(['refresh', 'forget phaivroh']);
+    expect(calls).toEqual(['refresh', 'outdate phaivroh']);
   });
 
-  it('forgets what the extension stored for that profile, redraws the chip and gives the button back, without reloading', async () => {
-    const { host, calls, answerRefresh, finishForgetting } = press();
+  it('marks what the extension counted for that profile as old and gives the button back, without reloading', async () => {
+    const { host, calls, answerRefresh, finishOutdating } = press();
     answerRefresh('done');
     await settle();
-    finishForgetting();
+    finishOutdating();
     await settle();
-    expect(calls).toEqual(['refresh', 'forget phaivroh', 'redraw']);
+    expect(calls).toEqual(['refresh', 'outdate phaivroh']);
     expect(host.reload).not.toHaveBeenCalled();
     expect(findRefreshButton()?.hasAttribute('aria-disabled')).toBe(false);
     expect(findRefreshButton()?.hasAttribute('aria-busy')).toBe(false);
   });
 
   it('reloads the page instead when the page has no list of the profile to refresh', async () => {
-    const { host, calls, answerRefresh, finishForgetting } = press();
+    const { host, calls, answerRefresh, finishOutdating } = press();
     answerRefresh('nothing');
     await settle();
     expect(host.reload).not.toHaveBeenCalled();
-    finishForgetting();
+    finishOutdating();
     await settle();
-    expect(calls).toEqual(['refresh', 'forget phaivroh', 'reload']);
+    expect(calls).toEqual(['refresh', 'outdate phaivroh', 'reload']);
     expect(findRefreshButton()?.getAttribute('aria-disabled')).toBe('true');
   });
 
   it('reloads without asking when the page guard is not ready', async () => {
     openPage('/users/phaivroh/cards');
-    const { host, calls, finishForgetting } = createRig({ isReady: false });
+    const { host, calls, finishOutdating } = createRig({ isReady: false });
     syncRefreshButton(host);
     findRefreshButton()?.click();
-    expect(calls).toEqual(['forget phaivroh']);
+    expect(calls).toEqual(['outdate phaivroh']);
     await settle();
     expect(host.reload).not.toHaveBeenCalled();
-    finishForgetting();
+    finishOutdating();
     await settle();
-    expect(calls).toEqual(['forget phaivroh', 'reload']);
+    expect(calls).toEqual(['outdate phaivroh', 'reload']);
     expect(host.refresh).not.toHaveBeenCalled();
   });
 
@@ -261,23 +260,22 @@ describe('pressing it', () => {
     const { host, answerRefresh } = press();
     answerRefresh('failed');
     await settle();
-    expect(host.forget).not.toHaveBeenCalled();
+    expect(host.outdate).not.toHaveBeenCalled();
     expect(host.reload).not.toHaveBeenCalled();
-    expect(host.redraw).not.toHaveBeenCalled();
     expect(findRefreshButton()?.hasAttribute('aria-disabled')).toBe(false);
   });
 
   it('runs once however many times it is pressed', async () => {
-    const { host, answerRefresh, finishForgetting } = press();
+    const { host, answerRefresh, finishOutdating } = press();
     const pressed = findRefreshButton();
     pressed?.click();
     pressed?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     answerRefresh('done');
     await settle();
-    finishForgetting();
+    finishOutdating();
     await settle();
     expect(host.refresh).toHaveBeenCalledTimes(1);
-    expect(host.forget).toHaveBeenCalledTimes(1);
+    expect(host.outdate).toHaveBeenCalledTimes(1);
   });
 
   it('stays busy through the sync that the page makes while it works', async () => {
@@ -288,14 +286,14 @@ describe('pressing it', () => {
     await settle();
   });
 
-  it('says why it could not forget when the store fails, and carries on', async () => {
+  it('says why it could not mark the count when the store fails, and carries on', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const { calls, answerRefresh, failForgetting } = press();
+    const { calls, answerRefresh, failOutdating } = press();
     answerRefresh('done');
     await settle();
-    failForgetting(new Error('storage gone'));
+    failOutdating(new Error('storage gone'));
     await settle();
-    expect(calls).toEqual(['refresh', 'forget phaivroh', 'redraw']);
+    expect(calls).toEqual(['refresh', 'outdate phaivroh']);
     expect(warn).toHaveBeenCalledOnce();
   });
 
@@ -308,6 +306,6 @@ describe('pressing it', () => {
     pressed?.click();
     answerRefresh('done');
     await settle();
-    expect(host.forget).toHaveBeenCalledWith('phaivroh');
+    expect(host.outdate).toHaveBeenCalledWith('phaivroh');
   });
 });

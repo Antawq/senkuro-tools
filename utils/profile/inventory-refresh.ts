@@ -13,9 +13,8 @@ const TITLE = 'h2';
 export interface RefreshHost {
   isReady: () => boolean;
   refresh: () => Promise<RefreshOutcome>;
-  forget: (slug: string) => Promise<void>;
+  outdate: (slug: string) => Promise<void>;
   reload: () => void;
-  redraw: () => void;
 }
 
 const findCardsTitle = (): Element | null => document.querySelector(USER_CARD_FILTERS)?.closest(HEADER)?.querySelector(TITLE) ?? null;
@@ -23,9 +22,8 @@ const findCardsTitle = (): Element | null => document.querySelector(USER_CARD_FI
 async function refreshProfile(slug: string, host: RefreshHost): Promise<RefreshOutcome> {
   const outcome = host.isReady() ? await host.refresh() : 'nothing';
   if (outcome === 'failed') return outcome;
-  await host.forget(slug).catch(warnStoreFailure);
+  await host.outdate(slug).catch(warnStoreFailure);
   if (outcome === 'nothing') host.reload();
-  else host.redraw();
   return outcome;
 }
 

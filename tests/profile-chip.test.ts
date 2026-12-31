@@ -4,16 +4,7 @@ import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { APP_MOUNTED_ATTRIBUTE } from '../utils/shared/app-mounted';
 import { answerCollection, type CollectionRequest, type ServedCard } from './helpers/collection-server';
 
-import {
-  abortProfileLoading,
-  findNicknameTarget,
-  forgetProfileBadge,
-  handleOutsideClick,
-  isTradeOpen,
-  removeProfileBadge,
-  updateProfileBadge,
-  WIDGET_ID,
-} from '../utils/profile/profile-dom';
+import { createProfileChip, findNicknamePlace, WIDGET_ID, type ProfileChip } from '../utils/profile/profile-chip';
 import { databaseOf } from './helpers/database';
 
 const db = databaseOf({
@@ -30,8 +21,11 @@ const header = `
     <header><h1 class="caption">phaivroh</h1></header>
   </div>`;
 
-const store = (cards: [string, number, 0 | 1][]) =>
-  fakeBrowser.storage.local.set({ profileCollections: { phaivroh: { at: Date.now(), userId: 'u1', cards } } });
+const store = (cards: [string, number, 0 | 1][], at = Date.now()) =>
+  fakeBrowser.storage.local.set({ profileCollections: { phaivroh: { at, userId: 'u1', cards } } });
+
+const storedCollections = async () =>
+  (await fakeBrowser.storage.local.get('profileCollections')).profileCollections as Record<string, { cards: unknown; isOutdated?: boolean }> | undefined;
 
 const reply = (data: unknown) => new Response(JSON.stringify({ data }), { status: 200, headers: { 'content-type': 'application/json' } });
 
@@ -55,10 +49,12 @@ const until = async (done: () => boolean) => {
   for (let pass = 0; pass < 50 && !done(); pass++) await settle();
 };
 
+let chip: ProfileChip;
+
 const draw = async (valuation = plain) => {
-  updateProfileBadge({ db, valuation });
+  chip.sync({ database: db, valuation });
   await settle();
-  updateProfileBadge({ db, valuation });
+  chip.sync({ database: db, valuation });
 };
 
 const openTrade = () => {
@@ -68,7 +64,7 @@ const openTrade = () => {
   return modal;
 };
 
-describe('profile-dom', () => {
+describe('the value chip', () => {
   let fetchMock: Mock<typeof fetch>;
 
   const asked = () => fetchMock.mock.calls.map(([, init]) => operationOf(init));
@@ -77,6 +73,7 @@ describe('profile-dom', () => {
   beforeEach(() => {
     fakeBrowser.reset();
     window.localStorage.clear();
+    chip = createProfileChip();
     document.body.innerHTML = '';
     document.documentElement.setAttribute(APP_MOUNTED_ATTRIBUTE, '');
     fetchMock = vi.fn<typeof fetch>(() => Promise.resolve(reply({ user: null })));
@@ -84,14 +81,14 @@ describe('profile-dom', () => {
   });
 
   afterEach(() => {
-    abortProfileLoading();
-    removeProfileBadge();
+    chip.stop();
+    chip.leave();
     document.documentElement.removeAttribute(APP_MOUNTED_ATTRIBUTE);
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
-  describe('findNicknameTarget', () => {
+  describe('findNicknamePlace', () => {
     it('finds header element containing h1 on Senkuro profile', () => {
       document.body.innerHTML = `
         <div class="client-panel__info">
@@ -103,7 +100,7 @@ describe('profile-dom', () => {
           </div>
         </div>
       `;
-      const target = findNicknameTarget();
+      const target = findNicknamePlace();
       expect(target).not.toBeNull();
       expect(target?.container.tagName).toBe('HEADER');
     });
@@ -114,31 +111,73 @@ describe('profile-dom', () => {
           <h1 class="caption caption-size-lg">phaivroh</h1>
         </div>
       `;
-      expect(findNicknameTarget()).not.toBeNull();
+      expect(findNicknamePlace()).not.toBeNull();
     });
   });
 
-  describe('forgetProfileBadge', () => {
-    const drawn = async () => {
+  describe('a value counted before', () => {
+    const DAY_MS = 86_400_000;
+
+    beforeEach(() => {
       window.history.pushState({}, '', '/users/phaivroh');
       document.body.innerHTML = header;
-      await store([['soran-f', 1, 0]]);
-      await draw();
-      await until(() => value() !== undefined);
-    };
-
-    it('drops the stored collection and what the page remembers, so the chip asks to count again', async () => {
-      await drawn();
-      expect(value()).toBeDefined();
-      await forgetProfileBadge('phaivroh');
-      expect((await fakeBrowser.storage.local.get('profileCollections')).profileCollections).toEqual({});
-      await draw();
-      await until(() => widget()?.textContent?.includes('Посчитать ценность') === true);
-      expect(widget()?.textContent).toContain('Посчитать ценность');
-      expect(value()).toBeUndefined();
     });
 
-    it('stops a count that is running for that profile', async () => {
+    const isShownOld = () => widget()?.classList.contains('senkuro-old');
+
+    it('is shown at once days later, without a request, and says when it was counted', async () => {
+      await store([['luffy-s', 1, 0]], Date.now() - DAY_MS);
+      await draw();
+      expect(value()).toBe('486F');
+      expect(isShownOld()).toBe(true);
+      expect(widget()?.querySelector('button')?.title).toMatch(/^Посчитано вчера, \d{2}:\d{2}$/);
+      expect(widget()?.querySelector('.senkuro-popover-meta')?.textContent).toContain('Посчитано вчера');
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('is not marked old while it is fresh', async () => {
+      await store([['luffy-s', 1, 0]]);
+      await draw();
+      expect(isShownOld()).toBe(false);
+      expect(widget()?.querySelector('button')?.title).toBe('');
+      expect(widget()?.querySelector('.senkuro-popover-meta')?.textContent).toContain('Посчитано сегодня');
+    });
+
+    it('stays in place and turns old when the lists of the profile are refreshed, here and in the store', async () => {
+      await store([['luffy-s', 1, 0]]);
+      await draw();
+      await chip.outdate('phaivroh');
+      expect(value()).toBe('486F');
+      expect(isShownOld()).toBe(true);
+      expect((await storedCollections())?.phaivroh?.isOutdated).toBe(true);
+    });
+
+    it('comes back when a trade window interrupts a count anew', async () => {
+      await store([['luffy-s', 1, 0]], Date.now() - DAY_MS);
+      fetchMock.mockImplementation((_input, init) => hangsUntilAborted(init));
+      await draw();
+      (widget()?.querySelector('.senkuro-popover-refresh') as HTMLElement).click();
+      expect(widget()?.textContent).toBe('Обновление...');
+      openTrade();
+      await draw();
+      expect(value()).toBe('486F');
+    });
+
+    it('is counted anew when it is old, whatever the store holds', async () => {
+      await store([['luffy-s', 1, 0]], Date.now() - DAY_MS);
+      fetchMock.mockImplementation((_input: unknown, init?: RequestInit) =>
+        Promise.resolve(operationOf(init) === 'User' ? reply({ user: { id: 'u1', name: 'phaivroh' } }) : cardsReply(init, ['soran-f']))
+      );
+      await draw();
+      (widget()?.querySelector('.senkuro-popover-refresh') as HTMLElement).click();
+      await until(() => value() === '1F');
+      expect(value()).toBe('1F');
+      expect(isShownOld()).toBe(false);
+    });
+  });
+
+  describe('a count that is no longer wanted', () => {
+    it('stops when the lists of the profile are refreshed', async () => {
       window.history.pushState({}, '', '/users/phaivroh');
       document.body.innerHTML = header;
       fetchMock.mockImplementation((_input, init) => hangsUntilAborted(init));
@@ -147,11 +186,11 @@ describe('profile-dom', () => {
       await settle();
       const [, init] = fetchMock.mock.calls[0] ?? [];
       expect(init?.signal?.aborted).toBe(false);
-      await forgetProfileBadge('phaivroh');
+      await chip.outdate('phaivroh');
       expect(init?.signal?.aborted).toBe(true);
     });
 
-    it('does not store the pages of a count it stopped', async () => {
+    it('stores no pages of a count it stopped', async () => {
       window.history.pushState({}, '', '/users/phaivroh');
       document.body.innerHTML = header;
       let cardsAsked = 0;
@@ -162,16 +201,16 @@ describe('profile-dom', () => {
       await draw();
       (widget() as HTMLElement).click();
       await until(() => cardsAsked === 2);
-      await forgetProfileBadge('phaivroh');
+      await chip.outdate('phaivroh');
       for (let pass = 0; pass < 10; pass++) await settle();
-      expect((await fakeBrowser.storage.local.get('profileCollections')).profileCollections ?? {}).toEqual({});
+      expect((await storedCollections()) ?? {}).toEqual({});
     });
   });
 
-  describe('updateProfileBadge', () => {
+  describe('on a profile page', () => {
     it('does nothing when not on a profile page', () => {
       window.history.pushState({}, '', '/cards/soran-f');
-      updateProfileBadge({ db, valuation: plain });
+      chip.sync({ database: db, valuation: plain });
       expect(widget()).toBeNull();
     });
 
@@ -189,7 +228,7 @@ describe('profile-dom', () => {
     it('draws nothing until the store has answered', () => {
       window.history.pushState({}, '', '/users/phaivroh');
       document.body.innerHTML = header;
-      updateProfileBadge({ db, valuation: plain });
+      chip.sync({ database: db, valuation: plain });
       expect(widget()).toBeNull();
     });
 
@@ -242,7 +281,7 @@ describe('profile-dom', () => {
       expect(bank).toBe('4R 2oR 2S 1oA');
       expect(cards).toBe('2R 1oR 1S 1oA');
       expect(popover?.querySelector('.senkuro-rank-r')?.textContent).toBe('4R');
-      expect(popover?.querySelector('.senkuro-popover-meta')?.textContent).toBe('Всего: 3 карт · 2 осколков');
+      expect(popover?.querySelector('.senkuro-popover-meta > div')?.textContent).toBe('Всего: 3 карт · 2 осколков');
     });
 
     it('keeps an R card without a price first and highlighted as R, with the mark of a missing price', async () => {
@@ -277,7 +316,7 @@ describe('profile-dom', () => {
         ['2S?', '? - нет цены в базе (посчитаны по 1.25)'],
         ['2oS?', '? - нет цены в базе (посчитаны по 1.25)'],
       ]);
-      expect(popover?.querySelector('.senkuro-popover-meta')?.textContent).toBe('Всего: 3 карт · 2 осколков');
+      expect(popover?.querySelector('.senkuro-popover-meta > div')?.textContent).toBe('Всего: 3 карт · 2 осколков');
     });
 
     describe('popover position', () => {
@@ -320,8 +359,8 @@ describe('profile-dom', () => {
       it('pulls a popover back into the window when it is redrawn while it is open', async () => {
         underCursor(false);
         await showCollection();
-        widget()?.classList.add('senkuro-popover-active');
-        updateProfileBadge({ db, valuation: { ...plain, commission: true } });
+        widget()?.querySelector('button')?.click();
+        chip.sync({ database: db, valuation: { ...plain, commission: true } });
         expect(shiftOf()).toBe('-150px');
       });
 
@@ -347,9 +386,9 @@ describe('profile-dom', () => {
       await store([['luffy-s', 1, 0]]);
       await draw();
       expect(value()).toBe('486F');
-      updateProfileBadge({ db, valuation: { ...plain, commission: true } });
+      chip.sync({ database: db, valuation: { ...plain, commission: true } });
       expect(value()).toBe('388.8F');
-      updateProfileBadge({ db, valuation: { ...plain, valueBySplit: true } });
+      chip.sync({ database: db, valuation: { ...plain, valueBySplit: true } });
       expect(value()).toBe('64F');
       expect(fetchMock).not.toHaveBeenCalled();
     });
@@ -363,7 +402,7 @@ describe('profile-dom', () => {
       ]);
       await draw();
       expect(value()).toBe('487F');
-      updateProfileBadge({ db, valuation: { ...plain, excludeShards: true } });
+      chip.sync({ database: db, valuation: { ...plain, excludeShards: true } });
       expect(value()).toBe('486F');
       expect(widget()?.querySelector('.senkuro-popover-meta')?.textContent).toContain('1 осколков');
       expect(fetchMock).not.toHaveBeenCalled();
@@ -375,7 +414,7 @@ describe('profile-dom', () => {
       await store([['luffy-s', 1, 0]]);
       const listen = vi.spyOn(document, 'addEventListener');
       await draw();
-      for (const commission of [true, false, true, false]) updateProfileBadge({ db, valuation: { ...plain, commission } });
+      for (const commission of [true, false, true, false]) chip.sync({ database: db, valuation: { ...plain, commission } });
       expect(listen).not.toHaveBeenCalled();
     });
 
@@ -420,20 +459,25 @@ describe('profile-dom', () => {
       trigger.click();
       expect(trigger.getAttribute('aria-expanded')).toBe('true');
       expect(widget()?.classList.contains('senkuro-popover-active')).toBe(true);
-      handleOutsideClick(new MouseEvent('click'));
+      chip.closeOutside(new MouseEvent('click'));
       expect(trigger.getAttribute('aria-expanded')).toBe('false');
       expect(widget()?.classList.contains('senkuro-popover-active')).toBe(false);
     });
 
-    it('closes an open popover on a click outside it and keeps it open on a click inside', () => {
-      document.body.innerHTML = '<div class="senkuro-popover-active"><span></span></div><p></p>';
-      const open = document.querySelector('.senkuro-popover-active') as HTMLElement;
-      document.addEventListener('click', handleOutsideClick);
-      open.querySelector('span')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      expect(open.classList.contains('senkuro-popover-active')).toBe(true);
-      document.querySelector('p')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      expect(open.classList.contains('senkuro-popover-active')).toBe(false);
-      document.removeEventListener('click', handleOutsideClick);
+    it('stays open on a click inside the popover, and says it is open when it is drawn again', async () => {
+      window.history.pushState({}, '', '/users/phaivroh');
+      document.body.innerHTML = header;
+      await store([['luffy-s', 1, 0]]);
+      await draw();
+      const trigger = widget()?.querySelector('button') as HTMLButtonElement;
+      trigger.click();
+      const inside = new MouseEvent('click', { bubbles: true });
+      widget()?.querySelector('.senkuro-popover-body')?.dispatchEvent(inside);
+      chip.closeOutside(inside);
+      expect(trigger.getAttribute('aria-expanded')).toBe('true');
+      chip.sync({ database: db, valuation: { ...plain, commission: true } });
+      expect(widget()?.classList.contains('senkuro-popover-active')).toBe(true);
+      expect(trigger.getAttribute('aria-expanded')).toBe('true');
     });
 
     it('shows the value on the badge drawn again while the cards were still loading', async () => {
@@ -450,7 +494,7 @@ describe('profile-dom', () => {
       await draw();
       (widget() as HTMLElement).click();
       await until(() => asked().includes('UserCards'));
-      removeProfileBadge();
+      chip.leave();
       await draw();
       expect(widget()?.textContent).toContain('Считаем F...');
       release();
@@ -485,8 +529,7 @@ describe('profile-dom', () => {
         ${header}
         <div class="modal-content modal-content--trade"></div>
       `;
-      expect(isTradeOpen()).toBe(true);
-      updateProfileBadge({ db, valuation: plain });
+      chip.sync({ database: db, valuation: plain });
       expect(widget()).toBeNull();
       expect(fetchMock).not.toHaveBeenCalled();
     });
@@ -507,8 +550,7 @@ describe('profile-dom', () => {
         expect(widget()?.textContent).toContain('Считаем F...');
 
         openTrade();
-        expect(isTradeOpen()).toBe(true);
-        updateProfileBadge({ db, valuation: plain });
+        chip.sync({ database: db, valuation: plain });
         await settle();
         expect(widget()?.textContent).not.toContain('ошибка (повторить)');
       });
@@ -521,7 +563,7 @@ describe('profile-dom', () => {
         (widget() as HTMLElement).click();
         await until(() => asked().includes('UserCards'));
         const modal = openTrade();
-        updateProfileBadge({ db, valuation: plain });
+        chip.sync({ database: db, valuation: plain });
         await settle();
         expect(widget()?.textContent).toContain('Посчитать ценность');
         expect(widget()?.querySelector('.senkuro-chip-spinner')).toBeNull();
@@ -544,7 +586,7 @@ describe('profile-dom', () => {
         (widget() as HTMLElement).click();
         await until(() => cardsAsked === 1);
         const modal = openTrade();
-        updateProfileBadge({ db, valuation: plain });
+        chip.sync({ database: db, valuation: plain });
         await settle();
         modal.remove();
 
@@ -588,8 +630,7 @@ describe('profile-dom', () => {
       expect(value()).toBe('1F');
       expect(asked()).toEqual(['User', 'UserCards']);
       await settle();
-      const { profileCollections } = await fakeBrowser.storage.local.get('profileCollections');
-      expect((profileCollections as Record<string, { cards: unknown }>).phaivroh?.cards).toEqual([['soran-f', 1, 0]]);
+      expect((await storedCollections())?.phaivroh?.cards).toEqual([['soran-f', 1, 0]]);
     });
 
     it('uses a count another tab finished after this tab drew its button', async () => {

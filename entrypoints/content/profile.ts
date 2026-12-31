@@ -1,35 +1,24 @@
 import { syncRefreshButton, type RefreshHost } from '@/utils/profile/inventory-refresh';
-import {
-  abortProfileLoading,
-  forgetProfileBadge,
-  handleOutsideClick,
-  NICKNAME_PLACES,
-  removeProfileBadge,
-  updateProfileBadge,
-} from '@/utils/profile/profile-dom';
+import { createProfileChip, NICKNAME_PLACES } from '@/utils/profile/profile-chip';
 import type { PageFeature } from '@/utils/shared/page-loop';
 import { isGuardReady, requestInventoryRefresh } from '@/utils/shared/refresh-signal';
 import { USER_CARD_FILTERS } from '@/utils/shared/site-places';
 import type { PageHost } from './page-host';
 
 export function installProfile(host: PageHost): PageFeature[] {
-  const { ctx, schedule } = host;
+  const { ctx } = host;
+  const chip = createProfileChip();
   const inventoryRefresh: RefreshHost = {
     isReady: () => isGuardReady(document),
     refresh: () => requestInventoryRefresh(document, 'grid'),
-    forget: forgetProfileBadge,
+    outdate: chip.outdate,
     reload: () => window.location.reload(),
-    redraw: schedule,
   };
-  ctx.addEventListener(document, 'click', handleOutsideClick);
-  ctx.addEventListener(window, 'wxt:locationchange', removeProfileBadge);
-  ctx.onInvalidated(() => abortProfileLoading());
+  ctx.addEventListener(document, 'click', chip.closeOutside);
+  ctx.addEventListener(window, 'wxt:locationchange', chip.leave);
+  ctx.onInvalidated(chip.stop);
   return [
-    {
-      name: 'profile value',
-      place: NICKNAME_PLACES,
-      sync: ({ database, settings }) => updateProfileBadge({ db: database, valuation: settings, redraw: schedule }),
-    },
+    { name: 'profile value', place: NICKNAME_PLACES, sync: ({ database, settings }) => chip.sync({ database, valuation: settings }) },
     { name: 'inventory refresh', place: USER_CARD_FILTERS, sync: () => syncRefreshButton(inventoryRefresh) },
   ];
 }

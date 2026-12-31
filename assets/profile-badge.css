@@ -109,6 +109,10 @@ button.senkuro-f-chip-content:focus-visible {
   letter-spacing: -0.01em;
 }
 
+.senkuro-old .senkuro-f-value {
+  color: var(--text-secondary);
+}
+
 .senkuro-chip-arrow {
   display: inline-block;
   color: var(--text-tertiary);
