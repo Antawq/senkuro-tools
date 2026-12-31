@@ -75,12 +75,13 @@ export default defineContentScript({
     };
     const page = createPageLoop({ root: document.body, nextFrame, readInputs: () => ({ database, names: names.read(), settings }) });
     const host: PageHost = { ctx, isTouch, nextFrame, schedule: page.schedule, requestNames: names.request };
+    const lists = installCardLists(host);
     page.start([
       { name: 'price badges', place: CARD_LINK, sync: ({ cards }) => drawBadges(cards) },
       installTradeTotals(host),
       ...installProfile(host),
-      ...installCardLists(host),
-      ...installSelection(host),
+      ...lists.features,
+      ...installSelection(host, lists),
       ...createCatalogFeatures(host),
     ]);
     const settingHandlers = createSettingHandlers(host, badges, page);

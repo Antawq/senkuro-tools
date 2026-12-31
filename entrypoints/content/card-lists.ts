@@ -7,10 +7,11 @@ import { isAppMounted } from '@/utils/shared/app-mounted';
 import { createFilterMemory, type FilterMemory, type PlaceMemory } from '@/utils/shared/filter-memory';
 import { createFrameWait } from '@/utils/shared/frame-wait';
 import { canFilterLists, type ChangeList } from '@/utils/shared/list-filters';
-import { LIST_SCOPES } from '@/utils/shared/list-scope';
-import { listOrderSignal, listRowsSignal, listStateSignal, listViewSignal } from '@/utils/shared/list-signal';
+import type { ListScope } from '@/utils/shared/list-scope';
+import { listOrderSignal, listRowsSignal, listStateSignal, listViewSignal, type RowFacts } from '@/utils/shared/list-signal';
 import type { PageFeature } from '@/utils/shared/page-loop';
 import { isGuardReady, requestInventoryRefresh } from '@/utils/shared/refresh-signal';
+import { selectionKeyOf } from '@/utils/shared/selection-signal';
 import { LIST_TOOLBARS, TRADE_WINDOW } from '@/utils/shared/site-places';
 import { closeToolbarPanels } from '@/utils/shared/toolbar-panel';
 import { createModalFilters } from '@/utils/trades/modal-filters';
@@ -27,7 +28,7 @@ const windowRefresh: ModalRefreshHost = {
 };
 
 function createControllers({ ctx, schedule }: PageHost, remember: RememberOnToolbar, filtersFailed: (toolbar: Element) => void) {
-  return LIST_SCOPES.map((scope) =>
+  const createFor = (scope: ListScope) =>
     createListController(document, scope, {
       setView: (isOn, sort) => send(listViewSignal.name, listViewSignal.encode({ scope, isOn, sort })),
       sendOrder: (order) => send(listOrderSignal.name, listOrderSignal.encode({ scope, ...order })),
@@ -35,8 +36,8 @@ function createControllers({ ctx, schedule }: PageHost, remember: RememberOnTool
       schedule,
       rememberRange: (toolbar, range) => remember(toolbar, { range }),
       filtersFailed,
-    })
-  );
+    });
+  return { grid: createFor('grid'), picker: createFor('picker') };
 }
 
 function rememberWith(memory: FilterMemory, touch: (toolbar: Element) => void): RememberOnToolbar {
@@ -47,15 +48,32 @@ function rememberWith(memory: FilterMemory, touch: (toolbar: Element) => void): 
   };
 }
 
-export function installCardLists(host: PageHost): PageFeature[] {
+export interface CardLists {
+  features: PageFeature[];
+  readFoundKeys: () => readonly string[] | null;
+}
+
+function createFoundKeys(readFound: () => readonly RowFacts[] | null): () => readonly string[] | null {
+  const keysByRows = new WeakMap<readonly RowFacts[], readonly string[]>();
+  return () => {
+    const rows = readFound();
+    if (!rows) return null;
+    const keys = keysByRows.get(rows) ?? rows.map(({ slug, isShard }) => selectionKeyOf(slug, isShard));
+    keysByRows.set(rows, keys);
+    return keys;
+  };
+}
+
+export function installCardLists(host: PageHost): CardLists {
   const { ctx, nextFrame, schedule } = host;
   const memory = createFilterMemory();
   const memoryCapture = createMemoryCapture(document, memory, { nextFrame });
   const remember = rememberWith(memory, memoryCapture.touch);
-  const controllers = createControllers(host, remember, (toolbar) => {
+  const controllerByScope = createControllers(host, remember, (toolbar) => {
     failInventorySearch(toolbar);
     windowFilters.fail(toolbar);
   });
+  const controllers = Object.values(controllerByScope);
   const changeList: ChangeList = (toolbar, change) => {
     if (change.isSearchEntered || change.search) host.requestNames();
     controllers.forEach((controller) => controller.change(toolbar, change));
@@ -84,7 +102,7 @@ export function installCardLists(host: PageHost): PageFeature[] {
   }
   void memory.load().then(schedule);
 
-  return [
+  const features: PageFeature[] = [
     { name: 'filter memory', place: LIST_TOOLBARS, sync: memoryRestore.sync },
     { name: 'window filters', place: TRADE_WINDOW, sync: windowFilters.sync },
     { name: 'inventory search', place: LIST_TOOLBARS, sync: () => syncInventorySearch(document, changeList) },
@@ -95,4 +113,5 @@ export function installCardLists(host: PageHost): PageFeature[] {
     },
     { name: 'window refresh', place: TRADE_WINDOW, sync: () => syncModalRefreshButtons(windowRefresh) },
   ];
+  return { features, readFoundKeys: createFoundKeys(controllerByScope.grid.readFound) };
 }

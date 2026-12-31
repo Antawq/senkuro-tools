@@ -16,6 +16,8 @@ interface PricedPlace extends Place {
   price: number | null;
 }
 
+export const rowAt = ({ head, tail }: RowShelf, index: number): RowFacts | undefined => (index >= 0 ? head[index] : tail[-index - 1]);
+
 const placesOf = ({ head, tail }: RowShelf): Place[] => [
   ...head.map((row, index) => ({ index, row })),
   ...tail.map((row, index) => ({ index: -index - 1, row })).reverse(),

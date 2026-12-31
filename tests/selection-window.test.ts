@@ -1,11 +1,12 @@
 import type { Window as HappyWindow } from 'happy-dom';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createSelection, type Selection } from '../utils/selection/selection';
 import { APP_MOUNTED_ATTRIBUTE } from '../utils/shared/app-mounted';
 import { keptRowsSignal } from '../utils/shared/selection-signal';
 import { DEFAULT_SETTINGS } from '../utils/shared/settings';
 import { databaseOf } from './helpers/database';
+import { createSelectionHost } from './helpers/selection-host';
 
 const database = databaseOf({ 'alpha-f': { price: 1, name: 'Альфа', rank: 'F' }, 'beta-f': { price: 2.5, name: 'Бета', rank: 'F' } });
 const inputs = { database, names: null, settings: { ...DEFAULT_SETTINGS, commission: false } };
@@ -42,7 +43,7 @@ const sync = () => selection.sync(inputs);
 beforeEach(() => {
   setWidth(DESKTOP_WIDTH_PX);
   document.documentElement.setAttribute(APP_MOUNTED_ATTRIBUTE, '');
-  selection = createSelection(document, { schedule: vi.fn<() => void>(), findPosterAction: () => null, wait: () => Promise.resolve(null) });
+  selection = createSelection(document, createSelectionHost({ wait: () => Promise.resolve(null) }));
 });
 
 afterEach(() => {

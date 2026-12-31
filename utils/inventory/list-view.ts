@@ -38,6 +38,7 @@ export interface PageAnswer {
 export interface ListView {
   watch: (operation: Operation) => void;
   answer: (operation: Operation) => PageAnswer | null;
+  readServed: (operation: Operation) => Row[];
   forwarded: (operation: Operation) => Operation;
   start: (sort: ViewSort) => void;
   stop: () => void;
@@ -208,14 +209,25 @@ function watchList(state: ViewState, operation: Operation): void {
   followList(state, operation, variables);
 }
 
-function answerList(state: ViewState, operation: Operation): PageAnswer | null {
+function findServed(state: ViewState, variables: Variables): { served: ServedView; order: number[] } | null {
   const { served } = state;
-  const variables = variablesOf(operation);
   if (!served || !isOwnList(state, variables) || viewKeyOf(variables) !== served.key) return null;
-  const { shape, version, orders } = served;
+  return { served, order: variables.orderDirection === 'ASC' ? served.orders.ascending : served.orders.descending };
+}
+
+function readServedRows(state: ViewState, operation: Operation): Row[] {
+  const found = findServed(state, variablesOf(operation));
+  return found ? found.order.flatMap((index) => rowAt(found.served, index) ?? []) : [];
+}
+
+function answerList(state: ViewState, operation: Operation): PageAnswer | null {
+  const variables = variablesOf(operation);
+  const found = findServed(state, variables);
+  if (!found) return null;
+  const { served, order } = found;
+  const { shape, version } = served;
   const cursor = readCursor(variables.after);
   const offset = cursor?.version === version ? cursor.offset : 0;
-  const order = variables.orderDirection === 'ASC' ? orders.ascending : orders.descending;
   const end = Math.min(order.length, offset + shape.pageSize);
   const hasNextPage = end < order.length;
   return {
@@ -309,6 +321,7 @@ export function createListView(host: ViewHost, { scope, counters }: ViewOptions)
   return {
     watch: (operation) => watchList(state, operation),
     answer: (operation) => answerList(state, operation),
+    readServed: (operation) => readServedRows(state, operation),
     forwarded: (operation) => forwardedList(state, operation),
     start: (sort) => startView(state, sort),
     stop: () => stopView(state),

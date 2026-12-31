@@ -2,9 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createSelection, type Selection, type SelectionHost } from '../utils/selection/selection';
 import { APP_MOUNTED_ATTRIBUTE } from '../utils/shared/app-mounted';
-import { keptRowsSignal, SELECTION_CHANGED_EVENT } from '../utils/shared/selection-signal';
+import { keptRowsSignal, SELECTION_CHANGED_EVENT, wantedRowsSignal } from '../utils/shared/selection-signal';
 import { DEFAULT_SETTINGS } from '../utils/shared/settings';
 import { databaseOf } from './helpers/database';
+import { createSelectionHost } from './helpers/selection-host';
+import { installSiteSelection, selectedSlugs, type SiteSelection } from './helpers/site-selection';
 
 const database = databaseOf({
   'alpha-f': { price: 1, name: 'Альфа', rank: 'F' },
@@ -52,7 +54,7 @@ beforeEach(() => {
   document.addEventListener(SELECTION_CHANGED_EVENT, countChange);
   document.documentElement.setAttribute(APP_MOUNTED_ATTRIBUTE, '');
   document.body.innerHTML = '';
-  host = { schedule: vi.fn<() => void>(), findPosterAction: () => null, wait: () => Promise.resolve(null) };
+  host = createSelectionHost();
   selection = createSelection(document, host);
 });
 
@@ -237,5 +239,197 @@ describe('a range of cards', () => {
     rows()[4]?.classList.remove('user-card--selected');
     click(0, true);
     expect(selectedRows()[4]).toBe(false);
+  });
+});
+
+describe('choosing cards after the poster button', () => {
+  let site: SiteSelection;
+
+  const press = (index: number) => {
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'isTrusted', { value: true });
+    rows()[index]?.querySelector('a')?.dispatchEvent(event);
+    return event;
+  };
+
+  const open = (...slugs: string[]) => {
+    openPage(...slugs.map((slug) => rowHtml(slug)));
+    document.addEventListener('click', selection.handleClick, true);
+    site = installSiteSelection();
+  };
+
+  beforeEach(() => vi.useFakeTimers());
+
+  afterEach(() => {
+    document.removeEventListener('click', selection.handleClick, true);
+    site.remove();
+    vi.useRealTimers();
+  });
+
+  it('opens the selection before a card is chosen, and says what to do', () => {
+    open('alpha-f');
+    selection.setPicking(true);
+    sync();
+    expect(summary()).toBe('Выбрано: 0 Нажимайте на карты');
+    expect(viewToggle()?.disabled).toBe(true);
+    expect(button('Постер')?.hidden).toBe(true);
+    expect(selection.isPicking()).toBe(true);
+  });
+
+  it('selects by a plain press from the first card on, and opens none of them', () => {
+    open('alpha-f', 'beta-f');
+    selection.setPicking(true);
+    sync();
+    expect(press(0).defaultPrevented).toBe(true);
+    vi.runAllTimers();
+    press(1);
+    vi.runAllTimers();
+    expect(selectedSlugs()).toEqual(['alpha-f', 'beta-f']);
+    expect(site.opened).toEqual([]);
+  });
+
+  it('leaves the cards to the site while nothing is being chosen', () => {
+    open('alpha-f');
+    sync();
+    expect(press(0).defaultPrevented).toBe(false);
+    expect(site.opened).toEqual(['alpha-f']);
+  });
+
+  it('stays open when the last card is taken off, and closes on the cross', () => {
+    open('alpha-f');
+    selection.setPicking(true);
+    sync();
+    press(0);
+    vi.runAllTimers();
+    sync();
+    press(0);
+    vi.runAllTimers();
+    sync();
+    expect(summary()).toBe('Выбрано: 0 Нажимайте на карты');
+    button('Очистить выделение')?.click();
+    sync();
+    expect(bar()).toBeNull();
+    expect(selection.isPicking()).toBe(false);
+  });
+
+  it('ends with the page', () => {
+    open('alpha-f');
+    selection.setPicking(true);
+    selection.leave();
+    sync();
+    expect(bar()).toBeNull();
+  });
+});
+
+describe('selecting everything', () => {
+  let site: SiteSelection;
+  let wanted: string[][];
+  const noteWanted = (event: Event) => {
+    wanted.push(wantedRowsSignal.read(event)?.keys ?? []);
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    wanted = [];
+    document.addEventListener(wantedRowsSignal.name, noteWanted);
+  });
+
+  afterEach(() => {
+    document.removeEventListener(wantedRowsSignal.name, noteWanted);
+    site.remove();
+    vi.useRealTimers();
+  });
+
+  const open = (...slugs: string[]) => {
+    openPage(...slugs.map((slug) => rowHtml(slug)));
+    site = installSiteSelection();
+    selection.setPicking(true);
+    sync();
+  };
+  const selectAll = () => {
+    button('Выделить всё')?.click();
+    vi.runAllTimers();
+    sync();
+  };
+
+  it('takes the cards that are shown when there is no search, and the button goes once they are taken', () => {
+    open('alpha-f', 'beta-f');
+    selectAll();
+    expect(selectedSlugs()).toEqual(['alpha-f', 'beta-f']);
+    expect(button('Выделить всё')?.hidden).toBe(true);
+    expect(wanted).toEqual([]);
+  });
+
+  it('leaves a selected card selected', () => {
+    open('alpha-f', 'beta-f');
+    rows()[0]?.classList.add('user-card--selected');
+    site.select('alpha-f');
+    sync();
+    selectAll();
+    expect(selectedSlugs()).toEqual(['alpha-f', 'beta-f']);
+  });
+
+  it('takes everything a search found, the cards that are not on the page yet too', () => {
+    const found = ['alpha-f:0', 'beta-f:0', 'gamma-f:0'];
+    host.readFoundKeys = () => found;
+    open('alpha-f');
+    selectAll();
+    expect(wanted).toEqual([found]);
+    expect(selectedSlugs()).toEqual([]);
+    grid().insertAdjacentHTML('beforeend', rowHtml('beta-f') + rowHtml('gamma-f'));
+    sendKept(2);
+    sync();
+    vi.advanceTimersByTime(100);
+    sync();
+    expect(changes).toBe(0);
+    vi.runAllTimers();
+    sync();
+    expect(selectedSlugs()).toEqual(['alpha-f', 'beta-f', 'gamma-f']);
+    expect(keptOf()).toEqual([false, true, true]);
+    expect(changes).toBe(0);
+  });
+
+  it('keeps the rows that came until the site has marked them', () => {
+    const found = ['alpha-f:0', 'beta-f:0'];
+    host.readFoundKeys = () => found;
+    open('alpha-f');
+    rows()[0]?.classList.add('user-card--selected');
+    site.select('alpha-f');
+    sync();
+    button('Выделить всё')?.click();
+    grid().insertAdjacentHTML('beforeend', rowHtml('beta-f'));
+    sendKept(1);
+    sync();
+    expect(changes).toBe(0);
+    vi.runAllTimers();
+    sync();
+    expect(selectedSlugs()).toEqual(['alpha-f', 'beta-f']);
+    expect(keptOf()).toEqual([false, true]);
+    expect(changes).toBe(0);
+  });
+
+  it('forgets what it waited for when the search changes', () => {
+    let found = ['alpha-f:0', 'beta-f:0'];
+    host.readFoundKeys = () => found;
+    open('alpha-f');
+    selectAll();
+    found = ['alpha-f:0'];
+    sync();
+    grid().insertAdjacentHTML('beforeend', rowHtml('beta-f'));
+    sync();
+    vi.runAllTimers();
+    expect(selectedSlugs()).toEqual([]);
+  });
+
+  it('takes many found cards in batches, so the page is never busy for long', () => {
+    const slugs = Array.from({ length: 201 }, (_, index) => `card-${index}-f`);
+    const found = slugs.map((slug) => `${slug}:0`);
+    host.readFoundKeys = () => found;
+    open(...slugs);
+    selectAll();
+    expect(selectedSlugs()).toEqual(slugs.slice(0, 200));
+    selectAll();
+    expect(selectedSlugs()).toEqual(slugs);
+    expect(button('Выделить всё')?.hidden).toBe(true);
   });
 });

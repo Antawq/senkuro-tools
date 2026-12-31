@@ -5,7 +5,7 @@ import type { Transport } from '../shared/graphql';
 import type { ListScope } from '../shared/list-scope';
 import type { PageWindow } from '../shared/page-window';
 import { createPageLedger } from '../shared/request-ledger';
-import { keptRowsSignal, readSelectedKeys, SELECTION_CHANGED_EVENT } from '../shared/selection-signal';
+import { keptRowsSignal, readSelectedKeys, SELECTION_CHANGED_EVENT, wantedRowsSignal } from '../shared/selection-signal';
 import { LIST_VIEW_ATTRIBUTE, LIST_VIEW_PROTOCOL, listOrderSignal, listRowsSignal, listStateSignal, listViewSignal } from '../shared/list-signal';
 import { GUARD_ATTRIBUTE, GUARD_READY, refreshRequestSignal, refreshResultSignal, type RefreshOutcome } from '../shared/refresh-signal';
 import { createKeptRows, type KeptRows } from './kept-rows';
@@ -109,10 +109,11 @@ const createGuardViews = (guard: Guard): ListViews =>
     debug: guard.debug,
   });
 
-function createGuardKeptRows(guard: Guard): KeptRows {
+function createGuardKeptRows(guard: Guard, listViews: ListViews): KeptRows {
   let publishedCount = 0;
   return createKeptRows({
     readSelected: () => readSelectedKeys(guard.pageWindow.document),
+    readServed: listViews.readServed,
     publishCount: (count) => {
       if (count === publishedCount) return;
       publishedCount = count;
@@ -202,11 +203,12 @@ export function installInventoryGuard(pageWindow: PageWindow): InventoryGuard {
   });
   guard.cache = cache;
   const listViews = createGuardViews(guard);
-  const keptRows = createGuardKeptRows(guard);
+  const keptRows = createGuardKeptRows(guard, listViews);
   pageWindow.document.addEventListener(refreshRequestSignal.name, (event) => handleRefreshRequest(guard, cache, listViews, event));
   pageWindow.document.addEventListener(listViewSignal.name, (event) => handleListSwitch(listViews, event));
   pageWindow.document.addEventListener(listOrderSignal.name, (event) => handleListOrder(listViews, event));
   pageWindow.document.addEventListener(SELECTION_CHANGED_EVENT, keptRows.refresh);
+  pageWindow.document.addEventListener(wantedRowsSignal.name, (event) => keptRows.bring(wantedRowsSignal.read(event)?.keys ?? []));
   return {
     exchanges: [keptRows.exchange, listExchange(listViews), cache.exchange],
     attach: (client, siteClient) => attach(guard, client, siteClient),

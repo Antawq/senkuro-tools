@@ -2,10 +2,10 @@ import { PERCENT } from '../shared/cards';
 import { writeAttribute } from '../shared/dom';
 import { canFilterLists, type ListChange, type PriceRange } from '../shared/list-filters';
 import type { ListScope } from '../shared/list-scope';
-import { listRowsSignal, listStateSignal, type ListOrder, type ListRows, type ViewSort } from '../shared/list-signal';
+import { listRowsSignal, listStateSignal, type ListOrder, type ListRows, type RowFacts, type ViewSort } from '../shared/list-signal';
 import { retriggerPaging } from '../shared/paging-sentinel';
 import { emptyTextOf, syncEmptyNote } from './empty-note';
-import { listOrders, type ListOrders, type RowShelf } from './list-order';
+import { listOrders, rowAt, type ListOrders, type RowShelf } from './list-order';
 import { findClickedPlace, findMenuPlace, findPlaces, type ClickedPlace, type SortPlace } from './list-places';
 import { RANGE_TEXT, rangeLabelOf, removeRangeControl, syncRangeControl } from './range-control';
 import { createRowFilter, priceOf, type ListSource } from './row-filter';
@@ -23,6 +23,7 @@ interface SentOrder {
   viewId: number;
   question: string;
   orders: ListOrders;
+  found?: RowFacts[];
 }
 
 export interface ListHost {
@@ -38,6 +39,7 @@ export interface ListController {
   sync: (source: ListSource) => void;
   sortByPrice: (toolbar: Element) => void;
   change: (toolbar: Element, change: ListChange) => void;
+  readFound: () => readonly RowFacts[] | null;
   handleClick: (event: Event) => void;
   handleState: (event: Event) => void;
   handleRows: (event: Event) => void;
@@ -365,6 +367,12 @@ function handleViewRows(state: ControllerState, event: Event): void {
   state.host.schedule();
 }
 
+function readFound({ phase, sent, shelf }: ControllerState): readonly RowFacts[] | null {
+  if (phase !== 'whole' || !sent) return null;
+  sent.found ??= sent.orders.descending.flatMap((index) => rowAt(shelf, index) ?? []);
+  return sent.found;
+}
+
 export function createListController(pageDocument: Document, scope: ListScope, host: ListHost): ListController {
   const state: ControllerState = {
     pageDocument,
@@ -388,6 +396,7 @@ export function createListController(pageDocument: Document, scope: ListScope, h
     sync: (source) => syncLists(state, source),
     sortByPrice: (toolbar) => sortByPrice(state, toolbar),
     change: (toolbar, change) => changeList(state, toolbar, change),
+    readFound: () => readFound(state),
     handleClick: (event) => handleSortClick(state, event),
     handleState: (event) => handleViewState(state, event),
     handleRows: (event) => handleViewRows(state, event),

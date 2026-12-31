@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { APP_MOUNTED_ATTRIBUTE } from '../utils/shared/app-mounted';
 import { readCardRow, SELECTED_ROW } from '../utils/shared/card-rows';
 import type { SelectedCard } from '../utils/poster/poster-cards';
-import { POSTER_BUTTON_TEXT, POSTER_CONTROL_CLASS, findPosterAction, syncPosterButton, type PosterButtonHost } from '../utils/poster/poster-button';
+import { POSTER_BUTTON_LABEL, POSTER_CONTROL_CLASS, findPosterAction, syncPosterButton, type PosterButtonHost } from '../utils/poster/poster-button';
 
 const FRONT = '<div class="card-collect__front"><img class="card-collect__img" alt="Card"></div>';
 
@@ -35,15 +35,17 @@ const trigger = (): HTMLButtonElement => {
   if (!button) throw new Error('no trigger');
   return button;
 };
-const panel = (): HTMLElement => document.querySelector<HTMLElement>('.senkutools-poster__panel') as HTMLElement;
-const hint = (): string => document.querySelector('.senkutools-poster__hint')?.textContent ?? '';
 const rowElements = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('.user-cards-grid > .card-collect-preview')];
 
 const hostOf = () => {
   const openDialog = vi.fn<(cards: readonly SelectedCard[], profileSlug: string) => void>();
   const readCards = () => [...document.querySelectorAll(SELECTED_ROW)].map(readCardRow);
-  const host: PosterButtonHost = { readCards, openDialog };
-  return { host, openDialog };
+  let isPicking = false;
+  const setPicking = vi.fn((next: boolean) => {
+    isPicking = next;
+  });
+  const host: PosterButtonHost = { readCards, openDialog, isPicking: () => isPicking, setPicking };
+  return { host, openDialog, setPicking };
 };
 
 let rig = hostOf();
@@ -69,7 +71,7 @@ describe('syncPosterButton', () => {
     expect(controls()).toHaveLength(1);
     expect(bar.lastElementChild).toBe(controls()[0]);
     expect(trigger().className).toBe('button button--secondary button--icon button-size--md senkutools-poster__trigger');
-    expect(trigger().getAttribute('aria-label')).toBe(POSTER_BUTTON_TEXT.label);
+    expect(trigger().getAttribute('aria-label')).toBe(POSTER_BUTTON_LABEL);
     expect(trigger().querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
   });
 
@@ -171,19 +173,20 @@ describe('pressing the button', () => {
     expect(rig.openDialog).toHaveBeenCalledTimes(1);
     expect(rig.openDialog.mock.calls[0]?.[0].map((card) => card.slug)).toEqual(['alpha-s', 'beta-b']);
     expect(rig.openDialog.mock.calls[0]?.[1]).toBe('sena');
-    expect(panel().hidden).toBe(true);
   });
 
-  it('explains how to select when nothing is selected, and closes the explanation on a second press', () => {
+  it('starts choosing cards when nothing is selected, wears the mark of the site meanwhile, and stops on a second press', () => {
     openPage('/users/sena/cards', rowOf('alpha-s'));
     syncPosterButton(document, rig.host);
     trigger().click();
+    syncPosterButton(document, rig.host);
     expect(rig.openDialog).not.toHaveBeenCalled();
-    expect(panel().hidden).toBe(false);
-    expect(hint()).toBe(POSTER_BUTTON_TEXT.howToSelect);
-    expect(trigger().getAttribute('aria-expanded')).toBe('true');
+    expect(rig.setPicking).toHaveBeenLastCalledWith(true);
+    expect(trigger().classList.contains('button--chip')).toBe(true);
     trigger().click();
-    expect(panel().hidden).toBe(true);
+    syncPosterButton(document, rig.host);
+    expect(rig.setPicking).toHaveBeenLastCalledWith(false);
+    expect(trigger().classList.contains('button--chip')).toBe(false);
   });
 
   it('opens the dialog with shards when only shard rows are selected', () => {
@@ -192,7 +195,6 @@ describe('pressing the button', () => {
     trigger().click();
     expect(rig.openDialog).toHaveBeenCalledTimes(1);
     expect(rig.openDialog.mock.calls[0]?.[0]).toEqual([{ slug: 'shard-a', quantity: 1, shard: true }]);
-    expect(panel().hidden).toBe(true);
   });
 
   it('keeps mixed cards and shards in page order when both appear in the same grid', () => {
@@ -208,14 +210,13 @@ describe('pressing the button', () => {
     );
   });
 
-  it('closes the explanation and opens the dialog once a card is selected', () => {
+  it('opens the dialog once a card is chosen', () => {
     openPage('/users/sena/cards', rowOf('alpha-s'));
     syncPosterButton(document, rig.host);
     trigger().click();
     rowElements()[0]?.classList.add('user-card--selected');
     trigger().click();
     expect(rig.openDialog).toHaveBeenCalledTimes(1);
-    expect(panel().hidden).toBe(true);
   });
 });
 

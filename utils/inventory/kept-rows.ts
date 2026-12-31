@@ -7,6 +7,7 @@ import { listScopeOf, listVariablesOf, type Variables } from './list-families';
 
 export interface KeptRowsHost {
   readSelected: () => string[];
+  readServed: (operation: Operation) => Row[];
   publishCount: (count: number) => void;
   redrive: (operation: Operation) => void;
 }
@@ -14,6 +15,7 @@ export interface KeptRowsHost {
 export interface KeptRows {
   exchange: Exchange;
   refresh: () => void;
+  bring: (keys: readonly string[]) => void;
 }
 
 interface ListAnswer {
@@ -24,6 +26,7 @@ interface KeptState {
   host: KeptRowsHost;
   userId: unknown;
   latest: Operation | null;
+  wantedKeys: ReadonlySet<string>;
   rowByKey: Map<string, Row>;
 }
 
@@ -36,12 +39,27 @@ function gridVariablesOf(operation: Operation): Variables | null {
 
 const isListAnswer = (candidate: unknown): candidate is ListAnswer => Array.isArray((candidate as Partial<ListAnswer> | null | undefined)?.userCards?.edges);
 
-function findMissing(state: KeptState, userId: unknown, edges: Row[]): Row[] {
+const NO_KEYS: ReadonlySet<string> = new Set();
+
+function takeWanted(state: KeptState, operation: Operation): Row[] {
+  const { wantedKeys, host } = state;
+  if (wantedKeys.size === 0) return [];
+  state.wantedKeys = NO_KEYS;
+  return host.readServed(operation).filter((row) => wantedKeys.has(keyOf(row)));
+}
+
+function findMissing(state: KeptState, userId: unknown, edges: Row[], wanted: Row[]): Row[] {
   if (state.userId !== userId) state.rowByKey.clear();
   state.userId = userId;
   const listed = new Map(edges.map((row) => [keyOf(row), row]));
-  const missing = state.host.readSelected().flatMap((key) => (listed.has(key) ? [] : (state.rowByKey.get(key) ?? [])));
-  for (const row of missing) listed.set(keyOf(row), row);
+  const selected = state.host.readSelected().flatMap((key) => state.rowByKey.get(key) ?? []);
+  const missing: Row[] = [];
+  for (const row of [...selected, ...wanted]) {
+    const key = keyOf(row);
+    if (listed.has(key)) continue;
+    listed.set(key, row);
+    missing.push(row);
+  }
   state.rowByKey = listed;
   return missing;
 }
@@ -51,16 +69,19 @@ function withSelected(state: KeptState, listResult: OperationResult): OperationR
   const answer: unknown = listResult.data;
   if (!variables || !isListAnswer(answer)) return listResult;
   const { userCards } = answer;
-  const missing = findMissing(state, variables.userId, userCards.edges);
+  const missing = findMissing(state, variables.userId, userCards.edges, takeWanted(state, listResult.operation));
   state.host.publishCount(missing.length);
   if (missing.length === 0) return listResult;
   return { ...listResult, data: { ...answer, userCards: { ...userCards, edges: [...userCards.edges, ...missing] } } };
 }
 
 export function createKeptRows(host: KeptRowsHost): KeptRows {
-  const state: KeptState = { host, userId: null, latest: null, rowByKey: new Map() };
+  const state: KeptState = { host, userId: null, latest: null, wantedKeys: NO_KEYS, rowByKey: new Map() };
   const noteOperation = (operation: Operation): void => {
     if (operation.kind === 'query' && gridVariablesOf(operation)) state.latest = operation;
+  };
+  const refresh = (): void => {
+    if (state.latest) host.redrive(state.latest);
   };
   return {
     exchange:
@@ -72,8 +93,10 @@ export function createKeptRows(host: KeptRowsHost): KeptRows {
           forward,
           map((listResult) => withSelected(state, listResult))
         ),
-    refresh: () => {
-      if (state.latest) host.redrive(state.latest);
+    refresh,
+    bring: (keys) => {
+      state.wantedKeys = new Set(keys);
+      refresh();
     },
   };
 }

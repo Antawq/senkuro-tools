@@ -2,14 +2,6 @@
   position: relative;
 }
 
-.senkutools-poster__hint {
-  max-width: 240px;
-  margin: 0;
-  padding: 8px 12px;
-  color: var(--text-secondary);
-  font-size: 1.4rem;
-}
-
 .senkutools-poster {
   --senkutools-poster-close-size: 36px;
   --senkutools-poster-close-inset: 8px;

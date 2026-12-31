@@ -8,11 +8,12 @@ import { createFrameWait } from '@/utils/shared/frame-wait';
 import type { PageFeature, PageInputs } from '@/utils/shared/page-loop';
 import { keptRowsSignal } from '@/utils/shared/selection-signal';
 import { USER_CARD_FILTERS } from '@/utils/shared/site-places';
+import type { CardLists } from './card-lists';
 import type { PageHost } from './page-host';
 
 const fetchNickname = async (slug: string, signal?: AbortSignal): Promise<string | null> => (await fetchProfileUser(slug, undefined, signal))?.name ?? null;
 
-export function installSelection({ ctx, isTouch, nextFrame, schedule }: PageHost): PageFeature[] {
+export function installSelection({ ctx, isTouch, nextFrame, schedule }: PageHost, { readFoundKeys }: CardLists): PageFeature[] {
   let inputs: PageInputs | null = null;
   let choices: PosterChoices = DEFAULT_CHOICES;
   const saveChoices = (chosen: PosterChoices): void => {
@@ -24,6 +25,8 @@ export function installSelection({ ctx, isTouch, nextFrame, schedule }: PageHost
   });
   const posterHost: PosterButtonHost = {
     readCards: () => selection.readCards(),
+    isPicking: () => selection.isPicking(),
+    setPicking: (isPicking) => selection.setPicking(isPicking),
     openDialog: (cards, profileSlug) => {
       if (inputs)
         openPosterDialog(
@@ -45,11 +48,16 @@ export function installSelection({ ctx, isTouch, nextFrame, schedule }: PageHost
   const selection = createSelection(document, {
     schedule,
     findPosterAction: () => findPosterAction(document, posterHost),
+    readFoundKeys,
+    runAfter: (run, delayMs) => void ctx.setTimeout(run, delayMs),
     wait: createFrameWait(nextFrame),
   });
   ctx.addEventListener(document, keptRowsSignal.name, selection.handleKeptRows);
   ctx.addEventListener(document, 'click', selection.handleClick, { capture: true });
-  ctx.addEventListener(window, 'wxt:locationchange', () => closeStalePosterDialogs(document));
+  ctx.addEventListener(window, 'wxt:locationchange', () => {
+    selection.leave();
+    closeStalePosterDialogs(document);
+  });
   ctx.onInvalidated(selection.dispose);
   return [
     { name: 'card selection', place: USER_CARD_FILTERS, sync: selection.sync },

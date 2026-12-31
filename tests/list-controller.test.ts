@@ -1063,6 +1063,16 @@ describe('a character search', () => {
     expect(found(query)).toEqual(expected);
   });
 
+  it('says which cards were found once the whole list is there, and nothing before', () => {
+    const { sort, rows } = searching('ск');
+    expect(sort.readFound()).toBeNull();
+    rows(1, slugs, 'grid', names);
+    expect(sort.readFound()?.map(({ slug }) => slug)).toEqual(['ych-elka-s', 'nar-sasuke-a']);
+    expect(sort.readFound()).toBe(sort.readFound());
+    sort.change(filters() as Element, { search: null });
+    expect(sort.readFound()).toBeNull();
+  });
+
   it('answers again once the names it reads later are there', () => {
     render();
     const { sort, orders, rows } = setup();

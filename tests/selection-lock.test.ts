@@ -1,10 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createSelection, type Selection } from '../utils/selection/selection';
 import { APP_MOUNTED_ATTRIBUTE } from '../utils/shared/app-mounted';
 import type { FrameWait } from '../utils/shared/frame-wait';
 import { DEFAULT_SETTINGS } from '../utils/shared/settings';
 import { databaseOf } from './helpers/database';
+import { createSelectionHost } from './helpers/selection-host';
 
 const inputs = { database: databaseOf({}), names: null, settings: DEFAULT_SETTINGS };
 const LOCK_ICON = '<span class="tag"><svg></svg></span>';
@@ -51,7 +52,7 @@ beforeEach(() => {
   pressed.length = 0;
   document.documentElement.setAttribute(APP_MOUNTED_ATTRIBUTE, '');
   document.documentElement.removeAttribute(QUIET_ATTRIBUTE);
-  selection = createSelection(document, { schedule: vi.fn<() => void>(), findPosterAction: () => null, wait });
+  selection = createSelection(document, createSelectionHost({ wait }));
 });
 
 afterEach(() => selection.dispose());

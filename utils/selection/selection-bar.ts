@@ -47,6 +47,7 @@ export function createSelectionBar(): SelectionBar {
       if (grid.nextElementSibling !== root) grid.after(root);
       toggle.setAttribute('aria-pressed', String(view.isOnlySelected));
       toggle.onclick = view.toggleView;
+      toggle.disabled = view.count === 0;
       showSelectionHead(head, view);
     },
     remove() {

@@ -2,6 +2,7 @@ import type { Operation, OperationResult } from '@urql/core';
 
 import type { ListScope } from '../shared/list-scope';
 import type { ListOrder, ListRows, ListState, ViewSort } from '../shared/list-signal';
+import type { Row } from './list-crawl';
 import { listScopeOf } from './list-families';
 import { createListView, createViewCounters, type PageAnswer, type ListView, type ViewHost } from './list-view';
 
@@ -13,6 +14,7 @@ export interface ViewsHost extends Omit<ViewHost, 'publishState' | 'publishRows'
 export interface ListViews {
   watch: (operation: Operation) => void;
   answer: (operation: Operation) => PageAnswer | null;
+  readServed: (operation: Operation) => Row[];
   forwarded: (operation: Operation) => Operation;
   start: (scope: ListScope, sort: ViewSort) => void;
   stop: (scope: ListScope) => void;
@@ -45,6 +47,7 @@ export function createListViews(host: ViewsHost): ListViews {
   return {
     watch: (operation) => viewOf(views, operation)?.watch(operation),
     answer: (operation) => viewOf(views, operation)?.answer(operation) ?? null,
+    readServed: (operation) => viewOf(views, operation)?.readServed(operation) ?? [],
     forwarded: (operation) => viewOf(views, operation)?.forwarded(operation) ?? operation,
     start: (scope, sort) => views[scope].start(sort),
     stop: (scope) => views[scope].stop(),

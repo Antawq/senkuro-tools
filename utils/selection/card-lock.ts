@@ -31,7 +31,7 @@ async function pressMenuItem(pageDocument: Document, trigger: HTMLElement, label
 
 export function findLockAction(pageDocument: Document, selectedRows: readonly Element[], wait: FrameWait): LockAction | null {
   const trigger = pageDocument.querySelector<HTMLElement>(`${USER_CARD_FILTERS} ${OWN_CARDS_MENU_BUTTON}`);
-  if (!trigger) return null;
+  if (!trigger || selectedRows.length === 0) return null;
   const isLocking = !selectedRows.every(isLockedRow);
   return { isLocking, press: () => void pressMenuItem(pageDocument, trigger, isLocking ? LOCK_TEXT.lock : LOCK_TEXT.unlock, wait) };
 }

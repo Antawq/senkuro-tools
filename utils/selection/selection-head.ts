@@ -1,5 +1,5 @@
 import { element, SITE_ICON_BUTTON } from '../shared/dom';
-import { closeIcon, lockIcon, openLockIcon, posterIcon } from '../shared/svg';
+import { closeIcon, doneIcon, lockIcon, openLockIcon, posterIcon } from '../shared/svg';
 import { amountOf, F_UNIT, hasR, R_RANK, type SideValue } from '../shared/trade-value';
 import { LOCK_TEXT, type LockAction } from './card-lock';
 
@@ -8,6 +8,8 @@ const AMOUNT_SEPARATOR = ' · ';
 
 const TEXT = {
   poster: 'Постер',
+  selectAll: 'Выделить всё',
+  howToPick: 'Нажимайте на карты',
   clear: 'Очистить выделение',
 } as const;
 
@@ -15,6 +17,7 @@ export interface SelectionSummary {
   count: number;
   value: SideValue;
   clear: () => void;
+  selectAll: (() => void) | null;
   openPoster: (() => void) | null;
   lock: LockAction | null;
 }
@@ -24,6 +27,7 @@ export interface SelectionHead {
   title: HTMLElement;
   value: HTMLElement;
   actions: HTMLElement;
+  selectAll: HTMLButtonElement;
   poster: HTMLButtonElement;
   lock: HTMLButtonElement;
   unlock: HTMLButtonElement;
@@ -32,7 +36,8 @@ export interface SelectionHead {
 
 const countTextOf = ({ count }: SelectionSummary): string => `Выбрано: ${count}`;
 
-function valueTextOf({ value }: SelectionSummary): string {
+function valueTextOf({ count, value }: SelectionSummary): string {
+  if (count === 0) return TEXT.howToPick;
   const inF = amountOf(value.f, F_UNIT, value.complete);
   return hasR(value) ? [inF, amountOf(value.r.value, R_RANK, value.r.complete)].join(AMOUNT_SEPARATOR) : inF;
 }
@@ -57,13 +62,14 @@ export function createSelectionHead(titleTag: 'h4' | 'span'): SelectionHead {
   title.setAttribute('aria-live', 'polite');
   const value = element('span', 'senkutools-selection-summary__value');
   summary.append(title, value);
+  const selectAll = createIconButton(TEXT.selectAll, doneIcon(ICON_SIZE_PX));
   const poster = createIconButton(TEXT.poster, posterIcon(ICON_SIZE_PX));
   const lock = createIconButton(LOCK_TEXT.lock, lockIcon(ICON_SIZE_PX));
   const unlock = createIconButton(LOCK_TEXT.unlock, openLockIcon(ICON_SIZE_PX));
   const clear = createIconButton(TEXT.clear, closeIcon(ICON_SIZE_PX));
   const actions = element('div', 'senkutools-selection-actions');
-  actions.append(poster, lock, unlock, clear);
-  return { summary, title, value, actions, poster, lock, unlock, clear };
+  actions.append(selectAll, poster, lock, unlock, clear);
+  return { summary, title, value, actions, selectAll, poster, lock, unlock, clear };
 }
 
 function showAction(button: HTMLButtonElement, press: (() => void) | null): void {
@@ -71,9 +77,10 @@ function showAction(button: HTMLButtonElement, press: (() => void) | null): void
   button.onclick = press;
 }
 
-export function showSelectionHead({ title, value, poster, lock, unlock, clear }: SelectionHead, view: SelectionSummary): void {
+export function showSelectionHead({ title, value, selectAll, poster, lock, unlock, clear }: SelectionHead, view: SelectionSummary): void {
   setText(title, countTextOf(view));
   setText(value, valueTextOf(view));
+  showAction(selectAll, view.selectAll);
   showAction(poster, view.openPoster);
   showAction(lock, view.lock?.isLocking === true ? view.lock.press : null);
   showAction(unlock, view.lock?.isLocking === false ? view.lock.press : null);

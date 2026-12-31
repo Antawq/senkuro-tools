@@ -39,6 +39,7 @@ const keysOf = (result: OperationResult | undefined): string[] =>
 
 const setup = () => {
   const selected = new Set<string>();
+  const served: Row[] = [];
   const counts: number[] = [];
   const holder: { client: Client | null } = { client: null };
   const site = createSiteClient((operation) => ({
@@ -46,6 +47,7 @@ const setup = () => {
   }));
   const kept = createKeptRows({
     readSelected: () => [...selected],
+    readServed: () => served,
     publishCount: (count) => void counts.push(count),
     redrive: (operation) =>
       holder.client?.reexecuteOperation(makeOperation(operation.kind, operation, { ...operation.context, requestPolicy: 'network-only' })),
@@ -57,7 +59,7 @@ const setup = () => {
     client.query(LIST, variables).subscribe((result) => results.push(result));
     return results;
   };
-  return { selected, counts, kept, ask };
+  return { selected, served, counts, kept, ask };
 };
 
 describe('the selected rows of the card grid', () => {
@@ -84,6 +86,19 @@ describe('the selected rows of the card grid', () => {
     expect(keysOf(ask(grid({ modifier: { include: [1] } })).at(-1))).toEqual(['a:1', 'x:1', 'a:0']);
     selected.add('x:1');
     expect(keysOf(ask(narrow).at(-1))).toEqual(['c:0', 'a:0', 'x:1']);
+  });
+
+  it('bring the asked rows of the served list along once, so that they can be selected', async () => {
+    const { ask, served, kept, counts } = setup();
+    const results = ask(narrow);
+    served.push(...CARDS);
+    kept.bring(['b:0', 'c:0', 'stranger:0']);
+    await tick();
+    expect(keysOf(results.at(-1))).toEqual(['c:0', 'b:0']);
+    expect(counts.at(-1)).toBe(1);
+    kept.refresh();
+    await tick();
+    expect(keysOf(results.at(-1))).toEqual(['c:0']);
   });
 
   it('are dropped once they are no longer selected and the list is looked at again', async () => {
