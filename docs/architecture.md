@@ -11,9 +11,9 @@ flowchart TB
   subgraph EXT["Extension"]
     P["Popup<br/>settings form"]
     BG["Background script<br/>token request, cleanup on install or update"]
-    ST["storage.local<br/>settings, profileCollections"]
-    DB["database.json<br/>bundled card prices"]
-    ISO["Content script, isolated world<br/>render loop, price tags, trade totals, profile chip,<br/>price sort, name search, search keys, token bar, card poster, switches and buttons"]
+    ST["storage.local<br/>settings, counted collections,<br/>filters and poster choices"]
+    DB["names.json<br/>names and titles of the cards"]
+    ISO["Content script, isolated world<br/>table of prices, one page loop, price tags, trade totals, profile chip,<br/>card lists with sort and filters, selected cards, card poster, search keys, token bar, switches and buttons"]
     MAIN["Scripts in the page world, MAIN<br/>app-mounted, client-swap, trade-capture,<br/>avatar-confirm"]
   end
   subgraph TAB["Browser tab"]
@@ -25,34 +25,62 @@ flowchart TB
   P -->|"saves settings"| ST
   BG -->|"removes retired keys on install or update"| ST
   ST -->|"storage change"| ISO
-  DB -->|"runtime.getURL fetch"| ISO
+  DB -->|"runtime.getURL fetch, on the first search by name"| ISO
   ISO -->|"runtime message, token back (cookies API)"| BG
-  ISO -->|"senkutools events: price-view, price-order, inventory-refresh, trades-replay, strings only"| MAIN
-  MAIN -->|"senkutools events: trades, search, price, refresh, app-mounted, strings only"| ISO
+  ISO -->|"senkutools events: price-view, price-order, selection-changed, wanted-rows, inventory-refresh, trades-replay, strings only"| MAIN
+  MAIN -->|"senkutools events: trades, search, price, kept-rows, refresh, app-mounted, strings only"| ISO
   ISO -->|"draws into the DOM, watches it with MutationObserver"| PAGE
   MAIN -->|"swaps the site urql client for its own with exchanges in front, wraps fetch for trade capture, adds a router guard, opens the confirm modal"| PAGE
   PAGE -->|"GraphQL over HTTP"| API
   ISO -->|"anonymous GraphQL for the profile chip and the poster art, card images for the poster"| API
-  MAIN -->|"fetchUserCards cache misses, anonymous crawl for the price sort and the name search, reads /sw.js"| API
+  MAIN -->|"fetchUserCards cache misses, anonymous crawl for sorted and filtered lists, reads /sw.js"| API
 ```
 
-## Sort by price, search by name
+## One page loop
+
+The content script watches the page with one `MutationObserver` and answers it once per frame. Every feature names the place on the page it lives in, and runs only on the pages that have that place, plus once after the place is gone. A feature that throws is written to the console and does not stop the others. What the extension draws itself does not wake the loop up again.
+
+## Card lists: sort by price, search by name, price range, lock, shards
 
 ```mermaid
 sequenceDiagram
   participant U as User
   participant C as Content script
-  participant G as client-swap, price exchange
+  participant G as client-swap, list exchange
   participant A as Site API
   participant S as Site page
-  U->>C: picks Цене in the sort menu, sets a price range or enters the name field of a card list: profile, deck builder or a trade or forge window
+  U->>C: sorts by price, sets a filter or enters the name field: cards page, deck builder, trade or forge window
   C->>G: senkutools:price-view on, naming the list: grid or picker
   G->>A: reads the list from both ends at once, 200 cards a request, no token
-  G->>C: senkutools:price-rows with slugs and names, price-state with the progress
-  C->>G: senkutools:price-order, the rows that pass the name and the range, in the chosen order
-  G->>S: answers that list itself, page by page from the crawl, the site client never sees it
-  G->>C: senkutools:price-state ready
+  G->>C: senkutools:price-rows, each part as it arrives, and price-state with the progress
+  C->>G: senkutools:price-order, the rows that pass the filters, in the chosen order
+  G->>S: answers that list itself, page by page, the site client never sees it
+  Note over C,S: a filter is answered while the list is still being read, the price order waits for the whole list
 ```
+
+The list is read once and kept: the next search, another price range, the other direction or the other sort cost no request. Every filter is a value on the toolbar, and one function decides whether a row passes them all.
+
+## Selected cards
+
+```mermaid
+sequenceDiagram
+  participant U as User
+  participant C as Content script
+  participant G as client-swap, kept rows
+  participant S as Site page
+  U->>C: presses the poster button, or selects a card with a long press
+  C->>S: presses the cards for the user, the selection stays the site's own
+  U->>S: searches for another card
+  G->>S: adds the selected rows the new list lacks to its end
+  G->>C: senkutools:kept-rows, how many there are
+  C->>S: hides those rows in the grid and shows the whole selection in the right column, or in a bar on phones
+  U->>C: selects everything that was found
+  C->>G: senkutools:wanted-rows, the found cards that are not on the page yet
+  U->>C: takes a card off
+  C->>G: senkutools:selection-changed, the row is not needed any more
+```
+
+The site keeps the selection, the extension only keeps its rows in the grid, so the site's own actions, the lock among them, see every selected card.
 
 ## API request limit
 
@@ -60,7 +88,7 @@ The site API stands behind Cloudflare, which refuses every request from an addre
 
 ## Prices while the page loads
 
-The content script starts with the page and draws the price tags as attributes on the cards the server sent, before the site's app takes the page over. Nothing else may touch the page until then: Vue leaves unknown attributes alone and removes unknown nodes.
+The content script carries the table of prices with it, so it asks for nothing: it starts with the page and draws the price tags as attributes on the cards the server sent, before the site's app takes the page over. The names and titles weigh twice as much and are read only when something is searched by name. Nothing else may touch the page until then: Vue leaves unknown attributes alone and removes unknown nodes.
 
 ## Trade totals
 
@@ -87,7 +115,7 @@ sequenceDiagram
   G->>A: fetches only uncached pages directly over HTTP with site headers
   G->>S: answers in 60-card cached chunks using generation cursors
   S->>G: forgeCards or lock mutation settles
-  G->>S: patches cached lists and active price views in memory, no request
+  G->>S: patches cached lists and active list views in memory, no request
   S->>G: unjudgeable filter, trade, pack, drop or manual refresh
   G->>A: evicts affected lists and fetches page 1 only for mounted queries
   G->>S: active grid or picker redraws with a fresh generation cursor
@@ -131,13 +159,10 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
   participant U as User
-  participant S as Site page
   participant C as Content script
   participant A as Site API
   participant N as Card image CDN
-  U->>S: selects cards with the site's own selection, long press or Select all
-  U->>C: presses the poster button
-  C->>S: reads the selected rows from the grid
+  U->>C: selects cards and presses the poster button
   C->>A: asks card(slug) for the original art of each selected card, no token
   A->>C: image address, 400x600
   C->>N: fetches each original, cache reload

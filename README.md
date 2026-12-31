@@ -17,8 +17,10 @@ Click the extension icon to open the settings.
 - Sort by price
 - Fresh card lists
 - Cards and shards switch
+- Selected cards in one window, kept from search to search
 - Card poster (PNG, JPEG or WebP)
 - Character search in your cards, trade windows, the deck builder and the card catalog
+- Filters by price, lock and shards
 - Filter reset in the title catalog
 - Better site search
 - Copy a card's name (off by default)
