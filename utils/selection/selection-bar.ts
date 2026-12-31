@@ -1,12 +1,11 @@
 import { childWithClass, element } from '../shared/dom';
-import { createSelectionHead, setText, showSelectionHead, type SelectionHead, type SelectionSummary } from './selection-head';
+import { chevronIcon } from '../shared/svg';
+import { createSelectionHead, showSelectionHead, type SelectionHead, type SelectionSummary } from './selection-head';
 
 const BAR = 'senkutools-selection';
-const SITE_TEXT_BUTTON = 'button button--secondary button--auto button-size--md';
 
 const TEXT = {
-  showSelected: 'Показать',
-  showAll: 'Все карты',
+  toggle: 'Только выбранные',
   empty: 'Нет карточек',
 } as const;
 
@@ -19,7 +18,6 @@ interface BarParts {
   root: HTMLElement;
   head: SelectionHead;
   toggle: HTMLButtonElement;
-  toggleText: HTMLElement;
 }
 
 export interface SelectionBar {
@@ -29,13 +27,15 @@ export interface SelectionBar {
 
 function createBar(): BarParts {
   const root = element('div', BAR);
-  const head = createSelectionHead();
-  const toggle = element('button', SITE_TEXT_BUTTON);
+  const head = createSelectionHead('span');
+  const toggle = element('button', `${BAR}__toggle`);
   toggle.type = 'button';
-  const toggleText = element('span');
-  toggle.append(toggleText);
-  root.append(head.summary, toggle, head.poster, head.clear);
-  return { root, head, toggle, toggleText };
+  toggle.title = TEXT.toggle;
+  const chevron = chevronIcon();
+  chevron.setAttribute('aria-hidden', 'true');
+  toggle.append(head.summary, chevron);
+  root.append(toggle, head.actions);
+  return { root, head, toggle };
 }
 
 export function createSelectionBar(): SelectionBar {
@@ -43,9 +43,9 @@ export function createSelectionBar(): SelectionBar {
   return {
     sync(grid, view) {
       parts ??= createBar();
-      const { root, head, toggle, toggleText } = parts;
+      const { root, head, toggle } = parts;
       if (grid.nextElementSibling !== root) grid.after(root);
-      setText(toggleText, view.isOnlySelected ? TEXT.showAll : TEXT.showSelected);
+      toggle.setAttribute('aria-pressed', String(view.isOnlySelected));
       toggle.onclick = view.toggleView;
       showSelectionHead(head, view);
     },

@@ -9,6 +9,8 @@ export const SELECTED_ROW = `${CARD_ROW}.${SELECTED_CLASS}`;
 const SHARD_ROW_CLASS = `${CARD_ROW_CLASS}--shard`;
 const STATUS = `.${CARD_ROW_CLASS}__status`;
 
+export const isLockedRow = (row: Element): boolean => row.querySelector(`${STATUS} svg`) !== null;
+
 export const isSelectedRow = (row: Element): boolean => row.classList.contains(SELECTED_CLASS);
 
 export const readCardRow = (row: Element): CardRef => ({

@@ -14,9 +14,9 @@
   bottom: calc(var(--senkutools-site-nav) + 8px + env(safe-area-inset-bottom));
   z-index: 20;
   display: flex;
-  flex-wrap: wrap;
   gap: 8px;
   align-items: center;
+  justify-content: space-between;
   margin-top: 16px;
   padding: 8px;
   border: 1px solid var(--border-secondary);
@@ -30,14 +30,54 @@
   min-width: 0;
 }
 
+.senkutools-selection-summary > * {
+  display: block;
+}
+
 .senkutools-selection-summary__value {
   color: var(--text-secondary);
   font-size: 1.4rem;
   font-variant-numeric: tabular-nums;
 }
 
-.senkutools-selection > .senkutools-selection-summary {
-  padding-inline: 8px 0;
+.senkutools-selection__toggle {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  min-width: 0;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--border-radius-md);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.senkutools-selection__toggle > svg {
+  flex: none;
+  transition: transform var(--senkuro-hover);
+}
+
+.senkutools-selection__toggle[aria-pressed='true'] > svg {
+  transform: rotate(180deg);
+}
+
+@media (hover: hover) {
+  .senkutools-selection__toggle:hover {
+    background: var(--bg-secondary);
+  }
+}
+
+.senkutools-selection-actions {
+  display: flex;
+  flex: none;
+  gap: 4px;
+}
+
+[data-senkutools-quiet-menu] #user-actions.v-popper__popper {
+  opacity: 0;
 }
 
 .senkutools-selection-note {

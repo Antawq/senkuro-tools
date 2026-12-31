@@ -29,6 +29,7 @@ const button = (label: string) =>
   [...document.querySelectorAll<HTMLButtonElement>('.senkutools-selection button')].find(
     (candidate) => candidate.textContent === label || candidate.getAttribute('aria-label') === label
   );
+const viewToggle = () => document.querySelector<HTMLButtonElement>('.senkutools-selection__toggle');
 const note = () => document.querySelector('.senkutools-selection-note')?.textContent;
 const keptOf = () => rows().map((row) => row.hasAttribute('data-senkutools-kept'));
 
@@ -51,7 +52,7 @@ beforeEach(() => {
   document.addEventListener(SELECTION_CHANGED_EVENT, countChange);
   document.documentElement.setAttribute(APP_MOUNTED_ATTRIBUTE, '');
   document.body.innerHTML = '';
-  host = { schedule: vi.fn<() => void>(), findPosterAction: () => null };
+  host = { schedule: vi.fn<() => void>(), findPosterAction: () => null, wait: () => Promise.resolve(null) };
   selection = createSelection(document, host);
 });
 
@@ -160,24 +161,24 @@ describe('looking at the selected cards only', () => {
     sendKept(1);
     sync();
     expect(only()).toBeNull();
-    button('Показать')?.click();
+    viewToggle()?.click();
     expect(only()).toBe('only');
     expect(note()).toBeUndefined();
-    button('Все карты')?.click();
+    viewToggle()?.click();
     expect(only()).toBeNull();
   });
 
   it('ends with the last selected card', () => {
     openPage(rowHtml('alpha-f', true));
     sync();
-    button('Показать')?.click();
+    viewToggle()?.click();
     rows()[0]?.classList.remove('user-card--selected');
     sync();
     expect(only()).toBeNull();
     rows()[0]?.classList.add('user-card--selected');
     sync();
     expect(only()).toBeNull();
-    expect(button('Показать')).toBeDefined();
+    expect(viewToggle()?.getAttribute('aria-pressed')).toBe('false');
   });
 });
 

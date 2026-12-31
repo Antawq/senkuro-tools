@@ -42,7 +42,7 @@ const sync = () => selection.sync(inputs);
 beforeEach(() => {
   setWidth(DESKTOP_WIDTH_PX);
   document.documentElement.setAttribute(APP_MOUNTED_ATTRIBUTE, '');
-  selection = createSelection(document, { schedule: vi.fn<() => void>(), findPosterAction: () => null });
+  selection = createSelection(document, { schedule: vi.fn<() => void>(), findPosterAction: () => null, wait: () => Promise.resolve(null) });
 });
 
 afterEach(() => {

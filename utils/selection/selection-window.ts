@@ -80,8 +80,8 @@ const sourceOf = (row: HTMLElement): string =>
 function createWindow(): WindowParts {
   const root = element('article', `${SITE_BLOCK} ${WINDOW}`);
   const header = element('header', `${WINDOW}__header`);
-  const head = createSelectionHead();
-  header.append(head.summary, head.poster, head.clear);
+  const head = createSelectionHead('h4');
+  header.append(head.summary, head.actions);
   const cards = element('div', `${WINDOW}__cards ${SITE_SCROLL}`);
   root.append(header, cards);
   return { root, head, cards };

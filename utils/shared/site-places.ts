@@ -1,4 +1,5 @@
 export const USER_CARD_FILTERS = '.user-card__filters';
+export const OWN_CARDS_MENU_BUTTON = 'button[aria-label="more options"]';
 export const CARD_GRID = '.user-cards-grid';
 export const DECK_TOOLBAR = '.card-browse__form';
 export const DECK_RESULTS = '.card-browse__cnt-result';

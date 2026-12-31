@@ -1,6 +1,7 @@
 import { element, SITE_ICON_BUTTON } from '../shared/dom';
-import { closeIcon, posterIcon } from '../shared/svg';
+import { closeIcon, lockIcon, openLockIcon, posterIcon } from '../shared/svg';
 import { amountOf, F_UNIT, hasR, R_RANK, type SideValue } from '../shared/trade-value';
+import { LOCK_TEXT, type LockAction } from './card-lock';
 
 const ICON_SIZE_PX = 20;
 const AMOUNT_SEPARATOR = ' · ';
@@ -15,13 +16,17 @@ export interface SelectionSummary {
   value: SideValue;
   clear: () => void;
   openPoster: (() => void) | null;
+  lock: LockAction | null;
 }
 
 export interface SelectionHead {
   summary: HTMLElement;
   title: HTMLElement;
   value: HTMLElement;
+  actions: HTMLElement;
   poster: HTMLButtonElement;
+  lock: HTMLButtonElement;
+  unlock: HTMLButtonElement;
   clear: HTMLButtonElement;
 }
 
@@ -32,7 +37,7 @@ function valueTextOf({ value }: SelectionSummary): string {
   return hasR(value) ? [inF, amountOf(value.r.value, R_RANK, value.r.complete)].join(AMOUNT_SEPARATOR) : inF;
 }
 
-export function setText(target: Element, text: string): void {
+function setText(target: Element, text: string): void {
   if (target.textContent !== text) target.textContent = text;
 }
 
@@ -46,21 +51,31 @@ function createIconButton(label: string, icon: SVGSVGElement): HTMLButtonElement
   return button;
 }
 
-export function createSelectionHead(): SelectionHead {
-  const summary = element('div', 'senkutools-selection-summary');
-  const title = element('h4', 'caption caption-size-sm');
-  title.setAttribute('role', 'status');
-  const value = element('div', 'senkutools-selection-summary__value');
+export function createSelectionHead(titleTag: 'h4' | 'span'): SelectionHead {
+  const summary = element('span', 'senkutools-selection-summary');
+  const title = element(titleTag, 'caption caption-size-sm');
+  title.setAttribute('aria-live', 'polite');
+  const value = element('span', 'senkutools-selection-summary__value');
   summary.append(title, value);
   const poster = createIconButton(TEXT.poster, posterIcon(ICON_SIZE_PX));
+  const lock = createIconButton(LOCK_TEXT.lock, lockIcon(ICON_SIZE_PX));
+  const unlock = createIconButton(LOCK_TEXT.unlock, openLockIcon(ICON_SIZE_PX));
   const clear = createIconButton(TEXT.clear, closeIcon(ICON_SIZE_PX));
-  return { summary, title, value, poster, clear };
+  const actions = element('div', 'senkutools-selection-actions');
+  actions.append(poster, lock, unlock, clear);
+  return { summary, title, value, actions, poster, lock, unlock, clear };
 }
 
-export function showSelectionHead({ title, value, poster, clear }: SelectionHead, view: SelectionSummary): void {
+function showAction(button: HTMLButtonElement, press: (() => void) | null): void {
+  button.hidden = press === null;
+  button.onclick = press;
+}
+
+export function showSelectionHead({ title, value, poster, lock, unlock, clear }: SelectionHead, view: SelectionSummary): void {
   setText(title, countTextOf(view));
   setText(value, valueTextOf(view));
-  poster.hidden = view.openPoster === null;
-  poster.onclick = view.openPoster;
-  clear.onclick = view.clear;
+  showAction(poster, view.openPoster);
+  showAction(lock, view.lock?.isLocking === true ? view.lock.press : null);
+  showAction(unlock, view.lock?.isLocking === false ? view.lock.press : null);
+  showAction(clear, view.clear);
 }

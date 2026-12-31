@@ -4,6 +4,7 @@ import { closeStalePosterDialogs, openPosterDialog } from '@/utils/poster/poster
 import { createPosterDialogHost } from '@/utils/poster/poster-host';
 import { fetchProfileUser } from '@/utils/profile/profile-cards';
 import { createSelection } from '@/utils/selection/selection';
+import { createFrameWait } from '@/utils/shared/frame-wait';
 import type { PageFeature, PageInputs } from '@/utils/shared/page-loop';
 import { keptRowsSignal } from '@/utils/shared/selection-signal';
 import { USER_CARD_FILTERS } from '@/utils/shared/site-places';
@@ -32,7 +33,11 @@ export function installSelection({ ctx, isTouch, nextFrame, schedule }: PageHost
         );
     },
   };
-  const selection = createSelection(document, { schedule, findPosterAction: () => findPosterAction(document, posterHost) });
+  const selection = createSelection(document, {
+    schedule,
+    findPosterAction: () => findPosterAction(document, posterHost),
+    wait: createFrameWait(nextFrame),
+  });
   ctx.addEventListener(document, keptRowsSignal.name, selection.handleKeptRows);
   ctx.addEventListener(document, 'click', selection.handleClick, { capture: true });
   ctx.addEventListener(window, 'wxt:locationchange', () => closeStalePosterDialogs(document));

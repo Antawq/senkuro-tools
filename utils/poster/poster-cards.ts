@@ -1,4 +1,5 @@
 import { selectionKeyOf } from '../shared/selection-signal';
+import { OWN_CARDS_MENU_BUTTON } from '../shared/site-places';
 import type { CardRef } from '../shared/trade-value';
 
 export interface SelectedCard {
@@ -6,8 +7,6 @@ export interface SelectedCard {
   quantity: number;
   shard?: boolean;
 }
-
-const MORE_OPTIONS_BUTTON = 'button[aria-label="more options"]';
 
 export function toPosterCards(cards: readonly CardRef[]): SelectedCard[] {
   const seen = new Set<string>();
@@ -19,4 +18,4 @@ export function toPosterCards(cards: readonly CardRef[]): SelectedCard[] {
   });
 }
 
-export const canSelectCards = (toolbar: Element): boolean => toolbar.querySelector(MORE_OPTIONS_BUTTON) !== null;
+export const canSelectCards = (toolbar: Element): boolean => toolbar.querySelector(OWN_CARDS_MENU_BUTTON) !== null;

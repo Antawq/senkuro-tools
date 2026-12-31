@@ -1,11 +1,13 @@
 import { isAppMounted } from '../shared/app-mounted';
 import { CARD_ROW, isSelectedRow, readCardRow, SELECTED_ROW } from '../shared/card-rows';
 import { writeAttribute } from '../shared/dom';
+import type { FrameWait } from '../shared/frame-wait';
 import type { PageInputs } from '../shared/page-loop';
 import { PRICE_EMPTY_CLASS } from '../shared/price-filter-nodes';
 import { keptRowsSignal, SELECTION_CHANGED_EVENT, selectionKeyOf } from '../shared/selection-signal';
 import { CARD_GRID, SIDE_COLUMN } from '../shared/site-places';
 import { valueSide, type CardRef } from '../shared/trade-value';
+import { findLockAction } from './card-lock';
 import type { SelectionSummary } from './selection-head';
 import { createSelectionBar, syncSelectionNote, type SelectionBar } from './selection-bar';
 import { createSelectionWindow, type SelectedRow, type SelectionWindow } from './selection-window';
@@ -18,6 +20,7 @@ const WIDE_PAGE = '(min-width: 992px)';
 export interface SelectionHost {
   schedule: () => void;
   findPosterAction: () => (() => void) | null;
+  wait: FrameWait;
 }
 
 export interface Selection {
@@ -101,11 +104,13 @@ function closeSelection(state: SelectionState, grid: Element | null): void {
 }
 
 function openSelection(state: SelectionState, grid: Element, selected: SelectedRow[], { database, settings }: PageInputs): void {
+  const rows = selected.map(({ row }) => row);
   const summary: SelectionSummary = {
     count: selected.length,
-    value: valueSide({ cards: selected.map(({ row }) => readCardRow(row)), hidden: 0 }, database, settings),
+    value: valueSide({ cards: rows.map(readCardRow), hidden: 0 }, database, settings),
     clear: () => clearSelection(state),
     openPoster: state.host.findPosterAction(),
+    lock: findLockAction(state.pageDocument, rows, state.host.wait),
   };
   const column = state.widePage?.matches ? state.pageDocument.querySelector(SIDE_COLUMN) : null;
   if (column) {
