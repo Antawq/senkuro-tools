@@ -2,16 +2,20 @@ import { isSelectedRow } from '../shared/card-rows';
 
 const BATCH_SIZE = 200;
 
-export interface SelectAllHost {
+export interface FoundSelectHost {
   readFoundKeys: () => readonly string[] | null;
-  readShownKeys: () => string[];
   readRowByKey: () => ReadonlyMap<string, Element>;
   askForRows: (keys: string[]) => void;
   toggle: (rows: Element[]) => void;
 }
 
-export interface SelectAll {
-  findAction: (selectedKeys: readonly string[]) => (() => void) | null;
+export interface FoundAction {
+  count: number;
+  press: () => void;
+}
+
+export interface FoundSelect {
+  findAction: (selectedKeys: readonly string[]) => FoundAction | null;
   isWaiting: () => boolean;
   sync: () => void;
   forget: () => void;
@@ -19,10 +23,10 @@ export interface SelectAll {
 
 interface WantedCards {
   keys: string[];
-  found: readonly string[] | null;
+  found: readonly string[];
 }
 
-export function createSelectAll(host: SelectAllHost): SelectAll {
+export function createFoundSelect(host: FoundSelectHost): FoundSelect {
   let wanted: WantedCards | null = null;
 
   const selectWhenHere = (): boolean => {
@@ -39,13 +43,14 @@ export function createSelectAll(host: SelectAllHost): SelectAll {
     findAction(selectedKeys) {
       const found = host.readFoundKeys();
       const selected = new Set(selectedKeys);
-      const unselected = (found ?? host.readShownKeys()).filter((key) => !selected.has(key));
-      if (unselected.length === 0) return null;
-      return () => {
+      const unselected = found?.filter((key) => !selected.has(key)) ?? [];
+      if (!found || unselected.length === 0) return null;
+      const press = (): void => {
         const keys = unselected.slice(0, BATCH_SIZE);
         wanted = { keys, found };
         if (!selectWhenHere()) host.askForRows(keys);
       };
+      return { count: unselected.length, press };
     },
     isWaiting: () => wanted !== null,
     sync() {

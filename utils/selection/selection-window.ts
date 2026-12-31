@@ -83,7 +83,7 @@ function createWindow(): WindowParts {
   const head = createSelectionHead('h4');
   header.append(head.summary, head.actions);
   const cards = element('div', `${WINDOW}__cards ${SITE_SCROLL}`);
-  root.append(header, cards);
+  root.append(header, head.found, cards);
   return { root, head, cards };
 }
 

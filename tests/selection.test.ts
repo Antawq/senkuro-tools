@@ -31,6 +31,7 @@ const button = (label: string) =>
   [...document.querySelectorAll<HTMLButtonElement>('.senkutools-selection button')].find(
     (candidate) => candidate.textContent === label || candidate.getAttribute('aria-label') === label
   );
+const foundButton = () => document.querySelector<HTMLButtonElement>('.senkutools-selection-found');
 const viewToggle = () => document.querySelector<HTMLButtonElement>('.senkutools-selection__toggle');
 const note = () => document.querySelector('.senkutools-selection-note')?.textContent;
 const keptOf = () => rows().map((row) => row.hasAttribute('data-senkutools-kept'));
@@ -321,7 +322,7 @@ describe('choosing cards after the poster button', () => {
   });
 });
 
-describe('selecting everything', () => {
+describe('selecting what a search found', () => {
   let site: SiteSelection;
   let wanted: string[][];
   const noteWanted = (event: Event) => {
@@ -347,26 +348,24 @@ describe('selecting everything', () => {
     sync();
   };
   const selectAll = () => {
-    button('Выделить всё')?.click();
+    foundButton()?.click();
     vi.runAllTimers();
     sync();
   };
 
-  it('takes the cards that are shown when there is no search, and the button goes once they are taken', () => {
+  it('is offered for what a search found, says how many are left, and goes once they are taken', () => {
     open('alpha-f', 'beta-f');
-    selectAll();
-    expect(selectedSlugs()).toEqual(['alpha-f', 'beta-f']);
-    expect(button('Выделить всё')?.hidden).toBe(true);
-    expect(wanted).toEqual([]);
-  });
-
-  it('leaves a selected card selected', () => {
-    open('alpha-f', 'beta-f');
+    expect(foundButton()?.hidden).toBe(true);
+    const found = ['alpha-f:0', 'beta-f:0'];
+    host.readFoundKeys = () => found;
     rows()[0]?.classList.add('user-card--selected');
     site.select('alpha-f');
     sync();
+    expect(foundButton()?.textContent).toBe('Выделить найденные: 1');
     selectAll();
     expect(selectedSlugs()).toEqual(['alpha-f', 'beta-f']);
+    expect(foundButton()?.hidden).toBe(true);
+    expect(wanted).toEqual([]);
   });
 
   it('takes everything a search found, the cards that are not on the page yet too', () => {
@@ -396,7 +395,7 @@ describe('selecting everything', () => {
     rows()[0]?.classList.add('user-card--selected');
     site.select('alpha-f');
     sync();
-    button('Выделить всё')?.click();
+    foundButton()?.click();
     grid().insertAdjacentHTML('beforeend', rowHtml('beta-f'));
     sendKept(1);
     sync();
@@ -430,6 +429,6 @@ describe('selecting everything', () => {
     expect(selectedSlugs()).toEqual(slugs.slice(0, 200));
     selectAll();
     expect(selectedSlugs()).toEqual(slugs);
-    expect(button('Выделить всё')?.hidden).toBe(true);
+    expect(foundButton()?.hidden).toBe(true);
   });
 });

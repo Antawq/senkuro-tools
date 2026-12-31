@@ -34,7 +34,7 @@ function createBar(): BarParts {
   const chevron = chevronIcon();
   chevron.setAttribute('aria-hidden', 'true');
   toggle.append(head.summary, chevron);
-  root.append(toggle, head.actions);
+  root.append(toggle, head.actions, head.found);
   return { root, head, toggle };
 }
 

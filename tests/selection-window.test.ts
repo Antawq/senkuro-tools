@@ -131,6 +131,24 @@ describe('the window of the selected cards', () => {
     ]);
   });
 
+  it('offers the found cards in words, with how many are left', () => {
+    let found: string[] | null = null;
+    selection.dispose();
+    selection = createSelection(document, createSelectionHost({ readFoundKeys: () => found }));
+    openPage(rowHtml('alpha-f'), rowHtml('beta-f'), rowHtml('gamma-f'));
+    toggle('alpha-f');
+    sync();
+    const button = () => document.querySelector<HTMLButtonElement>('.senkutools-selection-window > .senkutools-selection-found');
+    expect(button()?.hidden).toBe(true);
+    found = ['alpha-f:0', 'beta-f:0', 'gamma-f:0'];
+    sync();
+    expect([button()?.hidden, button()?.textContent]).toEqual([false, 'Выделить найденные: 2']);
+    button()?.click();
+    sync();
+    expect(windowSlugs()).toEqual(['alpha-f', 'beta-f', 'gamma-f']);
+    expect(button()?.hidden).toBe(true);
+  });
+
   it('takes a card off when it is pressed, a card that is out of sight in the grid too, and never follows its link', () => {
     openPage(rowHtml('found-f'), rowHtml('alpha-f'));
     toggle('alpha-f');

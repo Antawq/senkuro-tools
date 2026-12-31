@@ -9,7 +9,7 @@ import { CARD_GRID, SIDE_COLUMN } from '../shared/site-places';
 import { valueSide, type CardRef } from '../shared/trade-value';
 import { findLockAction } from './card-lock';
 import { createRowPress, type RowPress } from './row-press';
-import { createSelectAll, type SelectAll } from './select-all';
+import { createFoundSelect, type FoundSelect } from './found-select';
 import type { SelectionSummary } from './selection-head';
 import { createSelectionBar, syncSelectionNote, type SelectionBar } from './selection-bar';
 import { createSelectionWindow, type SelectedRow, type SelectionWindow } from './selection-window';
@@ -48,7 +48,7 @@ interface SelectionState {
   isPicking: boolean;
   anchor: Element | null;
   rowPress: RowPress;
-  selectAll: SelectAll;
+  foundSelect: FoundSelect;
   watchedGrid: Element | null;
   watch: MutationObserver;
   widePage: MediaQueryList | null;
@@ -98,7 +98,7 @@ const findRow = (state: SelectionState, key: string): HTMLElement | undefined =>
 
 function clearSelection(state: SelectionState): void {
   state.isPicking = false;
-  state.selectAll.forget();
+  state.foundSelect.forget();
   state.rowPress.toggle(inOrder(state).map(({ row }) => row));
   state.host.schedule();
 }
@@ -131,7 +131,7 @@ function openSelection(state: SelectionState, grid: Element, selected: SelectedR
     count: selected.length,
     value: valueSide({ cards: rows.map(readCardRow), hidden: 0 }, database, settings),
     clear: () => clearSelection(state),
-    selectAll: state.selectAll.findAction(state.order),
+    selectFound: state.foundSelect.findAction(state.order),
     openPoster: isAny ? state.host.findPosterAction() : null,
     lock: findLockAction(state.pageDocument, rows, state.host.wait),
   };
@@ -154,7 +154,7 @@ function syncSelection(state: SelectionState, inputs: PageInputs): void {
   const rows = cardRowsOf(state);
   const selected = inOrder(state);
   markKept(state, rows);
-  if (state.selectAll.isWaiting()) state.selectAll.sync();
+  if (state.foundSelect.isWaiting()) state.foundSelect.sync();
   else if (!state.rowPress.isStarting()) returnUnselected(state, rows);
   if (selected.length === 0) state.isOnlySelected = false;
   if (!grid || !(state.isPicking || selected.length > 0) || !isAppMounted(state.pageDocument)) return closeSelection(state, grid);
@@ -196,9 +196,8 @@ export function createSelection(pageDocument: Document, host: SelectionHost): Se
     isPicking: false,
     anchor: null,
     rowPress,
-    selectAll: createSelectAll({
+    foundSelect: createFoundSelect({
       readFoundKeys: () => host.readFoundKeys(),
-      readShownKeys: () => cardRowsOf(state).flatMap((row) => (isKept(row) ? [] : [keyOf(row)])),
       readRowByKey: () => new Map(cardRowsOf(state).map((row) => [keyOf(row), row])),
       askForRows: (keys) => askForRows(pageDocument, keys),
       toggle: rowPress.toggle,
@@ -220,7 +219,7 @@ export function createSelection(pageDocument: Document, host: SelectionHost): Se
     },
     leave: () => {
       state.isPicking = false;
-      state.selectAll.forget();
+      state.foundSelect.forget();
     },
     handleKeptRows: (event) => {
       state.keptCount = keptRowsSignal.read(event)?.count ?? state.keptCount;
