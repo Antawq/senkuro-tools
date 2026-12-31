@@ -98,6 +98,10 @@ describe('the search control', () => {
   it('names its field, its placeholder and its two buttons', () => {
     draw({ query: '', isOpen: true });
     expect(input()?.placeholder).toBe('Имя персонажа...');
+    input()?.focus();
+    expect(input()?.placeholder).toBe('Мэттью + Кагуя - Акаги');
+    input()?.blur();
+    expect(input()?.placeholder).toBe('Имя персонажа...');
     expect(input()?.spellcheck).toBe(false);
     expect(input()?.getAttribute('aria-label')).toBe('Имя персонажа');
     expect(input()?.type).toBe('text');

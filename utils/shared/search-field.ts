@@ -12,6 +12,7 @@ export const SEARCH_TEXT = {
   open: 'Поиск персонажа',
   field: 'Имя персонажа',
   placeholder: 'Имя персонажа...',
+  example: 'Мэттью + Кагуя - Акаги',
   clear: 'Очистить',
   close: 'Закрыть поиск',
   retry: 'Повторить',
@@ -63,8 +64,14 @@ export function createSearchField(leading: HTMLElement, host: SearchFieldHost): 
   const clear = createIconButton(CLEAR_CLASS, SEARCH_TEXT.clear, closeIcon(ICON_SIZE_PX));
   retry.type = 'button';
   input.addEventListener('input', () => host.change(input.value));
-  input.addEventListener('focus', () => host.enter());
-  input.addEventListener('blur', () => host.leave());
+  input.addEventListener('focus', () => {
+    input.placeholder = SEARCH_TEXT.example;
+    host.enter();
+  });
+  input.addEventListener('blur', () => {
+    input.placeholder = SEARCH_TEXT.placeholder;
+    host.leave();
+  });
   retry.addEventListener('click', () => host.retry());
   clear.addEventListener('click', () => {
     host.change('');

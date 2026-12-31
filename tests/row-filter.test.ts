@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { createRowFilter, priceOf, searchKeyOf } from '../utils/lists/row-filter';
+import { createRowFilter, priceOf } from '../utils/lists/row-filter';
+import { searchKeyOf } from '../utils/lists/search-terms';
 import { NO_FILTERS } from '../utils/lists/toolbar-filters';
 import type { ListFilters } from '../utils/shared/list-filters';
 import type { RowFacts } from '../utils/shared/list-signal';
@@ -44,9 +45,11 @@ describe('the filter of a card list', () => {
     expect(search('никто')).toEqual([]);
   });
 
-  it('finds several characters at once when their names are separated by commas', () => {
+  it('finds several characters at once, and leaves out the ones after a minus', () => {
     expect(search('узумаки, луффи')).toEqual([naruto, luffy]);
-    expect(search(' , саске,')).toEqual([sasuke, shard]);
+    expect(search('узумаки + луффи')).toEqual([naruto, luffy]);
+    expect(search('наруто - узумаки')).toEqual([sasuke, shard]);
+    expect(search('- наруто')).toEqual([luffy, stranger, nameless]);
   });
 
   it('keeps the prices in the range and leaves the cards without a price out', () => {
@@ -63,15 +66,6 @@ describe('the filter of a card list', () => {
   it('shows only what passes every filter that is on', () => {
     expect(shownBy({ search: 'саске', shards: 'cards', lock: 'unlocked', range: { min: 100, max: null } })).toEqual([sasuke]);
     expect(shownBy({ search: 'саске', shards: 'cards', lock: 'locked' })).toEqual([]);
-  });
-});
-
-describe('the words of a search', () => {
-  it('are the same key however they are typed, and no key when there are none', () => {
-    expect(searchKeyOf('  Наруто   УЗУМАКИ ')).toBe('наруто узумаки');
-    expect(searchKeyOf('Ёлка,  Луффи ,')).toBe('елка,луффи');
-    expect(searchKeyOf(' , ')).toBeNull();
-    expect(searchKeyOf('')).toBeNull();
   });
 });
 

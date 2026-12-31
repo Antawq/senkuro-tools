@@ -1,12 +1,12 @@
-import { normalizeText, searchWordsOf } from '../shared/card-search';
+import { normalizeText } from '../shared/card-search';
 import { effectivePrice, PRICE_DECIMALS } from '../shared/cards';
 import type { Database, NameBook } from '../shared/card-tables';
 import type { ListFilters } from '../shared/list-filters';
 import type { RowFacts } from '../shared/list-signal';
 import { isInRange } from './price-range';
+import { matchesTerms, termsOf } from './search-terms';
 
 const WORD_SEPARATOR = ' ';
-const NAME_SEPARATOR = ',';
 
 export interface ListSource {
   database: Database;
@@ -15,13 +15,6 @@ export interface ListSource {
 }
 
 type RowTest = (row: RowFacts) => boolean;
-
-export const searchKeyOf = (query: string): string | null =>
-  query
-    .split(NAME_SEPARATOR)
-    .map((name) => searchWordsOf(name).join(WORD_SEPARATOR))
-    .filter(Boolean)
-    .join(NAME_SEPARATOR) || null;
 
 export function priceOf({ slug }: Pick<RowFacts, 'slug'>, { database, commission }: Pick<ListSource, 'database' | 'commission'>): number | null {
   const entry = slug === null ? undefined : database.find(slug);
@@ -46,11 +39,8 @@ function searchTextOf(row: RowFacts, names: NameBook | null): string {
 }
 
 function nameTestOf(searchKey: string, book: NameBook | null): RowTest {
-  const names = searchKey.split(NAME_SEPARATOR).map((name) => name.split(WORD_SEPARATOR));
-  return (row) => {
-    const text = searchTextOf(row, book);
-    return names.some((words) => words.every((word) => text.includes(word)));
-  };
+  const terms = termsOf(searchKey);
+  return (row) => matchesTerms(terms, searchTextOf(row, book));
 }
 
 export function createRowFilter({ range, search, lock, shards }: ListFilters, source: ListSource): RowTest {
