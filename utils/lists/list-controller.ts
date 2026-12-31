@@ -367,8 +367,8 @@ function handleViewRows(state: ControllerState, event: Event): void {
   state.host.schedule();
 }
 
-function readFound({ phase, sent, shelf }: ControllerState): readonly RowFacts[] | null {
-  if (phase !== 'whole' || !sent) return null;
+function readFound({ phase, place, sent, shelf }: ControllerState): readonly RowFacts[] | null {
+  if (phase !== 'whole' || !sent || !place || !isFiltered(place.toolbar)) return null;
   sent.found ??= sent.orders.descending.flatMap((index) => rowAt(shelf, index) ?? []);
   return sent.found;
 }

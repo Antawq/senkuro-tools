@@ -1069,8 +1069,20 @@ describe('a character search', () => {
     rows(1, slugs, 'grid', names);
     expect(sort.readFound()?.map(({ slug }) => slug)).toEqual(['ych-elka-s', 'nar-sasuke-a']);
     expect(sort.readFound()).toBe(sort.readFound());
-    sort.change(filters() as Element, { search: null });
+  });
+
+  it('has found nothing in particular when the list is only sorted, or the field is entered and empty', () => {
+    const { sort, rows } = searching('ск');
+    rows(1, slugs, 'grid', names);
+    sort.change(filters() as Element, { search: null, isSearchEntered: true });
+    sort.sync(peopleSource);
     expect(sort.readFound()).toBeNull();
+    sort.sortByPrice(filters() as Element);
+    sort.sync(peopleSource);
+    expect(sort.readFound()).toBeNull();
+    sort.change(filters() as Element, { range: { min: 6, max: null } });
+    sort.sync(peopleSource);
+    expect(sort.readFound()?.map(({ slug }) => slug)).toEqual(['ych-elka-s']);
   });
 
   it('answers again once the names it reads later are there', () => {
