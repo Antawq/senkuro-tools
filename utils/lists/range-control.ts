@@ -1,4 +1,4 @@
-import { element } from '../shared/dom';
+import { element, SITE_APPLIED, SITE_BUTTON, SITE_ICON_BUTTON } from '../shared/dom';
 import { PRICE_FILTER_CLASS } from '../shared/price-filter-nodes';
 import { chevronIcon, closeIcon, priceTagIcon, resetIcon } from '../shared/svg';
 import { createPanelShell, setPanelOpen } from '../shared/toolbar-panel';
@@ -13,9 +13,6 @@ const INPUT_CLASS = `${PRICE_FILTER_CLASS}__input`;
 const ERROR_CLASS = `${PRICE_FILTER_CLASS}__error`;
 const CHEVRON_CLASS = `${PRICE_FILTER_CLASS}__chevron`;
 const SITE_ERROR = 'dropdown-filter__info dropdown-filter__info--error';
-const SITE_TRIGGER = 'button button--secondary button--auto button-size--md';
-const SITE_ICON_BUTTON = 'button button--secondary button--icon button-size--md';
-const SITE_APPLIED = 'button--chip';
 const OWN_PREFIX = 'senkutools-';
 const ICON_SIZE_PX = 20;
 
@@ -68,7 +65,7 @@ function createField(caption: string): { field: HTMLElement; input: HTMLInputEle
 }
 
 function createTrigger(mobileClass: string | null): { trigger: HTMLButtonElement; label: HTMLElement } {
-  const trigger = element('button', [mobileClass, SITE_TRIGGER, TRIGGER_CLASS].filter(Boolean).join(' '));
+  const trigger = element('button', [mobileClass, SITE_BUTTON, TRIGGER_CLASS].filter(Boolean).join(' '));
   trigger.type = 'button';
   trigger.setAttribute('aria-expanded', 'false');
   const label = element('span', undefined, RANGE_TEXT.trigger);

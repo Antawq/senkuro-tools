@@ -1,4 +1,4 @@
-import { element, writeAttribute } from '../shared/dom';
+import { element, SITE_APPLIED, SITE_ICON_BUTTON, writeAttribute } from '../shared/dom';
 import type { LockView } from '../shared/list-filters';
 import { LOCK_FILTER_CLASS, SEARCH_CLASS } from '../shared/modal-filter-nodes';
 import { lockIcon } from '../shared/svg';
@@ -8,8 +8,6 @@ import { MODAL_REFRESH_CLASS } from './modal-refresh';
 
 const TRIGGER_CLASS = `${LOCK_FILTER_CLASS}__trigger`;
 const PANEL_CLASS = `${LOCK_FILTER_CLASS}__panel`;
-const SITE_ICON_BUTTON = 'button button--secondary button--icon button-size--md';
-const SITE_APPLIED = 'button--chip';
 const ICON_SIZE_PX = 20;
 const ARROW_STEPS: Record<string, number> = { ArrowDown: 1, ArrowUp: -1 };
 const LATER_CONTROLS = [`.${SEARCH_CLASS}`, `.${MODAL_REFRESH_CLASS}`];

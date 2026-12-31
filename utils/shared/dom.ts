@@ -1,4 +1,7 @@
+export const SITE_BUTTON = 'button button--secondary button--auto button-size--md';
+export const SITE_WIDE_BUTTON = 'button button--secondary button--fluid button-size--md';
 export const SITE_ICON_BUTTON = 'button button--secondary button--icon button-size--md';
+export const SITE_APPLIED = 'button--chip';
 export const SITE_SEGMENT = 'tabs tabs--segment';
 export const SITE_SEGMENT_INNER = 'tabs-inner';
 export const SITE_SEGMENT_CONTENT = 'tabs-cnt';

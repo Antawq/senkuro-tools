@@ -1,21 +1,19 @@
 import { isAppMounted } from '../shared/app-mounted';
-import { childWithClass, element } from '../shared/dom';
+import { childWithClass, element, SITE_APPLIED, SITE_BUTTON } from '../shared/dom';
 
 export const RESET_CLASS = 'senkutools-catalog-reset';
 export const RESET_TEXT = 'Сбросить фильтры';
 
 const TITLE_CATALOG_PATH = /^\/browse\/(manga|anime)(\/|$)/;
 const SITE_RESET = '.catalog-filter__header button[aria-label="Сбросить"]';
-const SITE_DIRTY_CLASS = 'button--chip';
 const RESET_HOSTS = ['.catalog-cnt__nav', '.catalog-cnt > .empty'];
-const SITE_BUTTON = 'button button--secondary button--auto button-size--md';
 
 const findSiteReset = (pageDocument: Document): HTMLButtonElement | null => pageDocument.querySelector<HTMLButtonElement>(SITE_RESET);
 
 const isTitleCatalog = (pageDocument: Document): boolean => TITLE_CATALOG_PATH.test(pageDocument.defaultView?.location.pathname ?? '');
 
 const isFiltered = (pageDocument: Document): boolean =>
-  isAppMounted(pageDocument) && isTitleCatalog(pageDocument) && findSiteReset(pageDocument)?.classList.contains(SITE_DIRTY_CLASS) === true;
+  isAppMounted(pageDocument) && isTitleCatalog(pageDocument) && findSiteReset(pageDocument)?.classList.contains(SITE_APPLIED) === true;
 
 const hostsOf = (pageDocument: Document): Element[] => RESET_HOSTS.flatMap((selector) => [...pageDocument.querySelectorAll(selector)]);
 

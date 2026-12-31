@@ -1,5 +1,5 @@
 import { isAppMounted } from '../shared/app-mounted';
-import { SITE_ICON_BUTTON, element } from '../shared/dom';
+import { element, SITE_APPLIED, SITE_ICON_BUTTON } from '../shared/dom';
 import { USER_CARD_FILTERS } from '../shared/site-places';
 import { posterIcon } from '../shared/svg';
 import { createToolbarControls, type ToolbarControl } from '../shared/toolbar-controls';
@@ -12,7 +12,6 @@ export const POSTER_BUTTON_LABEL = 'Постер';
 export const POSTER_CONTROL_CLASS = 'senkutools-poster__control';
 
 const TRIGGER_CLASS = 'senkutools-poster__trigger';
-const SITE_APPLIED = 'button--chip';
 const ICON_SIZE_PX = 20;
 
 export interface PosterButtonHost {

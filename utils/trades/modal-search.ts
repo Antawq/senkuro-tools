@@ -1,4 +1,4 @@
-import { element } from '../shared/dom';
+import { element, SITE_ICON_BUTTON } from '../shared/dom';
 import { SEARCH_CLASS } from '../shared/modal-filter-nodes';
 import {
   createIconButton,
@@ -16,7 +16,6 @@ import { MODAL_REFRESH_CLASS } from './modal-refresh';
 const TRIGGER_CLASS = `${SEARCH_CLASS}__trigger`;
 const CLOSE_CLASS = `${SEARCH_CLASS}__close`;
 const OPEN_CLASS = `${SEARCH_CLASS}--open`;
-const SITE_ICON_BUTTON = 'button button--secondary button--icon button-size--md';
 const ICON_SIZE_PX = 20;
 const SMALL_ICON_SIZE_PX = 16;
 const LATER_CONTROLS = [`.${MODAL_REFRESH_CLASS}`];
