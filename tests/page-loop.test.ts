@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Database } from '../utils/shared/database';
 import { createPageLoop, type PageFeature, type PageFrame } from '../utils/shared/page-loop';
 import { DEFAULT_SETTINGS } from '../utils/shared/settings';
+import { databaseOf } from './helpers/database';
 
-const database: Database = {};
+const database = databaseOf({});
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -24,7 +24,7 @@ const setup = (...features: PageFeature[]) => {
   const loop = createPageLoop({
     root: document.body,
     nextFrame: (run) => void frames.push(run),
-    readInputs: () => ({ database, settings: DEFAULT_SETTINGS }),
+    readInputs: () => ({ database, names: null, settings: DEFAULT_SETTINGS }),
   });
   loop.start([...features, spy]);
   const runFrames = () => frames.splice(0).forEach((run) => run());
@@ -46,7 +46,7 @@ describe('createPageLoop', () => {
     expect(frames).toHaveLength(1);
     expect(seen).toHaveLength(0);
     runFrames();
-    expect(seen).toEqual([{ database, settings: DEFAULT_SETTINGS, cards: [] }]);
+    expect(seen).toEqual([{ database, names: null, settings: DEFAULT_SETTINGS, cards: [] }]);
     loop.stop();
   });
 
@@ -148,7 +148,7 @@ describe('createPageLoop', () => {
     const loop = createPageLoop({
       root: document.body,
       nextFrame: (run) => void frames.push(run),
-      readInputs: () => ({ database, settings: DEFAULT_SETTINGS }),
+      readInputs: () => ({ database, names: null, settings: DEFAULT_SETTINGS }),
     });
     const sync = vi.fn<PageFeature['sync']>();
     loop.schedule();

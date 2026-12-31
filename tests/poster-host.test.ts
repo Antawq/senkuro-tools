@@ -5,12 +5,13 @@ import { DEFAULT_CHOICES } from '../utils/poster/poster-choices';
 import { copyImageBlob, createPosterDialogHost, downloadBlob, type PosterHostSources } from '../utils/poster/poster-host';
 import * as render from '../utils/poster/poster-render';
 import { DEFAULT_SETTINGS } from '../utils/shared/settings';
+import { databaseOf } from './helpers/database';
 
 const ART: PosterArt = { slug: 'alpha-s', rank: 'S', url: 'https://cdn.example/alpha-s.webp', width: 400, height: 600, isExplicit: false };
 
 const sourcesOf = (): PosterHostSources => ({
   pageDocument: document,
-  database: {},
+  database: databaseOf({}),
   settings: { ...DEFAULT_SETTINGS, commission: true },
   choices: DEFAULT_CHOICES,
   saveChoices: () => undefined,

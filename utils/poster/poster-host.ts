@@ -1,4 +1,4 @@
-import type { Database } from '../shared/database';
+import type { Database } from '../shared/card-tables';
 import { element } from '../shared/dom';
 import type { Valuation } from '../shared/trade-value';
 import { packArchive } from './poster-archive';

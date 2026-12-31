@@ -5,4 +5,5 @@ export interface PageHost {
   isTouch: boolean;
   nextFrame: (run: () => void) => void;
   schedule: () => void;
+  requestNames: () => void;
 }

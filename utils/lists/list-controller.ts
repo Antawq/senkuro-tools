@@ -8,7 +8,7 @@ import { emptyTextOf, syncEmptyNote } from './empty-note';
 import { listOrders, type ListOrders, type RowShelf } from './list-order';
 import { findClickedPlace, findMenuPlace, findPlaces, type ClickedPlace, type SortPlace } from './list-places';
 import { RANGE_TEXT, rangeLabelOf, removeRangeControl, syncRangeControl } from './range-control';
-import { createRowFilter, priceOf, type PriceSource } from './row-filter';
+import { createRowFilter, priceOf, type ListSource } from './row-filter';
 import { DIRECTION_ASCENDING, MENU, MENU_ITEM, MODE_ATTRIBUTE, OWN_ITEM, PRICE_MODE, SEARCH_STATE_ATTRIBUTE } from './sort-dom';
 import { cardsOf, clearOrder, markState, orderCards } from './sort-grid';
 import { decorateMenu, isPriceMode, reflectLabel } from './sort-menu';
@@ -35,7 +35,7 @@ export interface ListHost {
 }
 
 export interface ListController {
-  sync: (source: PriceSource) => void;
+  sync: (source: ListSource) => void;
   sortByPrice: (toolbar: Element) => void;
   change: (toolbar: Element, change: ListChange) => void;
   handleClick: (event: Event) => void;
@@ -55,7 +55,7 @@ interface ControllerState {
   viewId: number | null;
   shelf: RowShelf;
   revision: number;
-  source: PriceSource | null;
+  source: ListSource | null;
   lookedAt: string | null;
   sent: SentOrder | null;
   orderedResults: HTMLElement | null;
@@ -72,7 +72,7 @@ const isActive = (toolbar: Element): boolean => isWanted(toolbar) || isSearchEnt
 
 const sortOf = (toolbar: Element): ViewSort => (isPriceMode(toolbar) ? 'price' : 'site');
 
-const questionOf = (toolbar: Element, { commission }: PriceSource): string => JSON.stringify([sortOf(toolbar), filtersKeyOf(readFilters(toolbar)), commission]);
+const questionOf = (toolbar: Element, { commission }: ListSource): string => JSON.stringify([sortOf(toolbar), filtersKeyOf(readFilters(toolbar)), commission]);
 
 const isViewRunning = ({ phase }: ControllerState): boolean => phase === 'reading' || phase === 'whole';
 
@@ -152,7 +152,7 @@ const isSameOrder = (left: number[], right: number[]): boolean => left.length ==
 const isSameOrders = (left: ListOrders, right: ListOrders): boolean =>
   isSameOrder(left.descending, right.descending) && isSameOrder(left.ascending, right.ascending);
 
-function ordersNow(state: ControllerState, toolbar: Element, source: PriceSource): ListOrders | null {
+function ordersNow(state: ControllerState, toolbar: Element, source: ListSource): ListOrders | null {
   const isWhole = state.phase === 'whole';
   const sort = sortOf(toolbar);
   if (!isWhole && sort === 'price') return null;
@@ -163,11 +163,11 @@ function ordersNow(state: ControllerState, toolbar: Element, source: PriceSource
   return isNews ? orderedNow : null;
 }
 
-function answerList(state: ControllerState, toolbar: Element, source: PriceSource): void {
+function answerList(state: ControllerState, toolbar: Element, source: ListSource): void {
   const { viewId, shelf, phase } = state;
   if (viewId === null || !(isWanted(toolbar) || state.sent)) return;
   const question = questionOf(toolbar, source);
-  const lookedAt = JSON.stringify([question, viewId, shelf.head.length, shelf.tail.length, phase]);
+  const lookedAt = JSON.stringify([question, viewId, shelf.head.length, shelf.tail.length, phase, source.names !== null]);
   if (state.lookedAt === lookedAt) return;
   state.lookedAt = lookedAt;
   const orders = ordersNow(state, toolbar, source);
@@ -193,14 +193,14 @@ function releasePlace({ toolbar, results }: SortPlace): void {
   if (results) markState(results, null);
 }
 
-function showLoadedCards(state: ControllerState, results: HTMLElement, toolbar: Element, source: PriceSource): void {
+function showLoadedCards(state: ControllerState, results: HTMLElement, toolbar: Element, source: ListSource): void {
   state.orderedResults = results;
   markState(results, 'partial');
   reflectLabel(toolbar, 'partial');
   orderCards(cardsOf(results), source, toolbar.querySelector(DIRECTION_ASCENDING) === null);
 }
 
-function showPlace(state: ControllerState, { results, toolbar }: SortPlace, source: PriceSource): void {
+function showPlace(state: ControllerState, { results, toolbar }: SortPlace, source: ListSource): void {
   const isReading = state.phase === 'reading';
   markSearch(toolbar, isReading && readFilters(toolbar).search !== null);
   if (results && state.phase === 'partial') return showLoadedCards(state, results, toolbar, source);
@@ -283,7 +283,7 @@ function syncListArea(state: ControllerState, place: SortPlace, canFilter: boole
   });
 }
 
-function syncActivePlace(state: ControllerState, source: PriceSource, places: SortPlace[]): void {
+function syncActivePlace(state: ControllerState, source: ListSource, places: SortPlace[]): void {
   const place = places.find((candidate) => candidate.isCardList && isActive(candidate.toolbar));
   for (const other of places) if (other !== place) releasePlace(other);
   if (!place) {
@@ -303,7 +303,7 @@ function retriggerServedPaging(state: ControllerState, places: SortPlace[]): voi
   for (const { results } of places) if (results && state.servedResults.has(results)) retriggerPaging(results);
 }
 
-function syncLists(state: ControllerState, source: PriceSource): void {
+function syncLists(state: ControllerState, source: ListSource): void {
   state.source = source;
   const places = findPlaces(state.pageDocument, state.scope);
   const canFilter = canFilterLists(state.pageDocument);

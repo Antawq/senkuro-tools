@@ -3,7 +3,7 @@ import { BADGE_INSET, CENTER, CENTERING_SHIFT, centerGapShift, faceGap, gapKey, 
 import { BADGE_OWN_NODES, UNPRICED_BADGE_CLASS } from '../shared/badge-nodes';
 import { CARD_LINK, PERCENT, PRICE_DECIMALS, effectivePrice, findShownName, slugFromHref } from '../shared/cards';
 import { removeCopyButton, syncCopyButton } from '../shared/copy-button';
-import type { CardEntry, Database } from '../shared/database';
+import type { CardEntry, Database } from '../shared/card-tables';
 import { DEFAULT_SETTINGS, type BadgePositionX, type BadgePositionY, type Settings } from '../shared/settings';
 import { questionMarkIcon } from '../shared/svg';
 import { tierOf } from './tiers';
@@ -29,6 +29,8 @@ const STACK_ITEM = '.offer-card__cnt-el, .modal-trade__swap-el .card-preview-lis
 const VISIBLE_EDGE: BadgePositionX = 'left';
 
 const POSITION_PROPS = ['--s-top', '--s-bottom', '--s-left', '--s-right', '--s-mt', '--s-tx', '--s-ty', '--s-align'];
+
+export type FindName = (slug: string) => string | null | undefined;
 
 export interface PriceBadges {
   update(db: Database, settings: Settings, cards?: Iterable<HTMLAnchorElement>): void;
@@ -103,6 +105,7 @@ interface Measured {
   slug: string;
   entry: CardEntry | null;
   name: string | null;
+  isNamePending: boolean;
   isUndrawn: boolean;
   isUnpositioned: boolean;
   isCovered: boolean;
@@ -181,43 +184,47 @@ function place({ target }: Holders, settings: Settings, { isCovered, gap }: Pick
 interface BadgeState {
   touch: boolean;
   positioned: WeakSet<HTMLElement>;
-  isFilledByDatabase: WeakMap<Database, boolean>;
+  findName: FindName;
   last: { db: Database; settings: Settings } | null;
   resizeWatch: ResizeObserver | null;
 }
 
-function isFilled(state: BadgeState, db: Database): boolean {
-  let isFilledDatabase = state.isFilledByDatabase.get(db);
-  if (isFilledDatabase === undefined) {
-    isFilledDatabase = Object.keys(db).length > 0;
-    state.isFilledByDatabase.set(db, isFilledDatabase);
-  }
-  return isFilledDatabase;
-}
-
-function cardEntryOf(card: HTMLAnchorElement, db: Database, hasDatabase: boolean): { slug: string; entry: CardEntry | null } | null {
+function cardEntryOf(card: HTMLAnchorElement, db: Database): { slug: string; entry: CardEntry | null } | null {
   if (!card.isConnected || card.closest(BACK_FACE)) return null;
   const slug = slugFromHref(card.getAttribute('href'));
   if (!slug || card.dataset.priceBadgeAdded === slug) return null;
-  const entry = db[slug];
-  if (entry && Number.isFinite(entry.price)) return { slug, entry };
-  return hasDatabase ? { slug, entry: null } : null;
+  const entry = db.find(slug);
+  return { slug, entry: entry && Number.isFinite(entry.price) ? entry : null };
 }
 
-const copiedNameOf = (card: HTMLAnchorElement, entry: CardEntry | null): string | null => findShownName(card) || (entry ? entry.name || UNKNOWN_NAME : null);
+function copiedNameOf({ findName }: BadgeState, card: HTMLAnchorElement, slug: string, entry: CardEntry | null, isCopied: boolean): string | null | undefined {
+  const shownName = findShownName(card);
+  if (shownName || !entry || !isCopied) return shownName;
+  const name = findName(slug);
+  return name === null ? UNKNOWN_NAME : name;
+}
 
-const isUndrawnFor = (holders: Holders, settings: Settings, name: string | null): boolean =>
+const isUndrawnFor = (holders: Holders, settings: Settings, name: string | null | undefined): boolean =>
   isTooNarrow(holders) || (!settings.showBadges && (!settings.copyBtn || isSmall(holders) || !name));
 
-function measure(state: BadgeState, card: HTMLAnchorElement, db: Database, settings: Settings, hasDatabase: boolean): Measured | null {
-  const known = cardEntryOf(card, db, hasDatabase);
+function measure(state: BadgeState, card: HTMLAnchorElement, db: Database, settings: Settings): Measured | null {
+  const known = cardEntryOf(card, db);
   if (!known) return null;
   const holders = holdersOf(card, settings.showBadges || settings.copyBtn);
   const { target } = holders;
-  const name = copiedNameOf(card, known.entry);
+  const name = copiedNameOf(state, card, known.slug, known.entry, settings.copyBtn);
   const isUndrawn = isUndrawnFor(holders, settings, name);
   const isUnpositioned = !isUndrawn && !state.positioned.has(target) && getComputedStyle(target).position === 'static';
-  return { holders, ...known, name, isUndrawn, isUnpositioned, isCovered: !isUndrawn && coveredInStack(target), gap: NO_GAP };
+  return {
+    holders,
+    ...known,
+    name: name ?? null,
+    isNamePending: name === undefined,
+    isUndrawn,
+    isUnpositioned,
+    isCovered: !isUndrawn && coveredInStack(target),
+    gap: NO_GAP,
+  };
 }
 
 function position(state: BadgeState, { holders: { target }, isUnpositioned }: Measured): void {
@@ -274,14 +281,14 @@ function watchSize(state: BadgeState, { card, width }: Holders): void {
 }
 
 function show(state: BadgeState, measured: Measured, settings: Settings, shades: Shades): void {
-  const { holders, slug, isUndrawn } = measured;
-  let isDone = true;
+  const { holders, slug, isUndrawn, isNamePending } = measured;
+  let isDone = !isNamePending;
   watchSize(state, holders);
   if (isUndrawn) clearHolders(holders);
   else {
     clearHolders(holders, holders.target);
     const isMarked = markCard(measured, settings, shades);
-    isDone = syncCardCopyButton(state, measured, settings, place(holders, settings, measured)) && isMarked;
+    isDone = syncCardCopyButton(state, measured, settings, place(holders, settings, measured)) && isMarked && isDone;
   }
   if (isDone) holders.card.dataset.priceBadgeAdded = slug;
 }
@@ -305,8 +312,7 @@ function updateBadges(state: BadgeState, db: Database, settings: Settings, cards
   state.last = { db, settings };
   const shades = shadesOf(settings.opacity);
   const list = cards ?? document.querySelectorAll<HTMLAnchorElement>(CARD_LINK);
-  const hasDatabase = isFilled(state, db);
-  const batch = [...new Set(list)].flatMap((card) => measure(state, card, db, settings, hasDatabase) ?? []);
+  const batch = [...new Set(list)].flatMap((card) => measure(state, card, db, settings) ?? []);
   const drawn = batch.filter(({ isUndrawn }) => !isUndrawn);
   drawn.forEach((measured) => position(state, measured));
   for (const measured of drawn) if (measured.holders.preview) measured.gap = faceGap(measured.holders.preview);
@@ -329,11 +335,11 @@ function refitCards(state: BadgeState, entries: ResizeObserverEntry[], watch: Re
   updateBadges(state, state.last.db, state.last.settings, stale);
 }
 
-export function createPriceBadges({ touch }: { touch: boolean }): PriceBadges {
+export function createPriceBadges({ touch, findName }: { touch: boolean; findName: FindName }): PriceBadges {
   const state: BadgeState = {
     touch,
     positioned: new WeakSet<HTMLElement>(),
-    isFilledByDatabase: new WeakMap<Database, boolean>(),
+    findName,
     last: null,
     resizeWatch: null,
   };

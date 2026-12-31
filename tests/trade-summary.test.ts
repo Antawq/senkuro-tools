@@ -4,12 +4,12 @@ import { fileURLToPath } from 'node:url';
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Database } from '../utils/shared/database';
 import { DEFAULT_SETTINGS } from '../utils/shared/settings';
 import { REPLAY_EVENT, createTradeStore, type Trade, type TradeStore } from '../utils/trades/trade-capture';
 import { updateTradeSummaries } from '../utils/trades/trade-summary';
+import { databaseOf } from './helpers/database';
 
-const db: Database = {
+const db = databaseOf({
   's-card': { price: 1.25, name: '', rank: 'S' },
   'a-card': { price: 1.5, name: '', rank: 'A' },
   'f-card': { price: 1.25, name: '', rank: 'F' },
@@ -24,7 +24,7 @@ const db: Database = {
   mar: { price: 1.5, name: '', rank: 'C' },
   yn: { price: 1.25, name: '', rank: 'F' },
   anis: { price: 3, name: '', rank: 'C' },
-};
+});
 
 const phaivroh: [string, number][] = [
   ['atiss', 2],

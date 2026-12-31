@@ -1,7 +1,7 @@
 import { CARD_LINK, slugFromHref } from '../shared/cards';
 import { writeAttribute } from '../shared/dom';
 import { priceRanks } from './list-order';
-import { priceOf, type PriceSource } from './row-filter';
+import { priceOf, type ListSource } from './row-filter';
 import { CARD, STATE_ATTRIBUTE, type GridState } from './sort-dom';
 
 const slugOf = (card: HTMLElement | undefined): string | null => slugFromHref(card?.querySelector(CARD_LINK)?.getAttribute('href'));
@@ -9,7 +9,7 @@ const slugOf = (card: HTMLElement | undefined): string | null => slugFromHref(ca
 export const cardsOf = (results: HTMLElement): HTMLElement[] =>
   [...results.children].filter((child): child is HTMLElement => child instanceof HTMLElement && child.matches(CARD));
 
-export function orderCards(cards: HTMLElement[], source: PriceSource, isDescending: boolean): void {
+export function orderCards(cards: HTMLElement[], source: ListSource, isDescending: boolean): void {
   const ranks = priceRanks(
     cards.map((card) => priceOf({ slug: slugOf(card) }, source)),
     isDescending

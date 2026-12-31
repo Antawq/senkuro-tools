@@ -3,12 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createSelection, type Selection } from '../utils/selection/selection';
 import { APP_MOUNTED_ATTRIBUTE } from '../utils/shared/app-mounted';
-import type { Database } from '../utils/shared/database';
 import { keptRowsSignal } from '../utils/shared/selection-signal';
 import { DEFAULT_SETTINGS } from '../utils/shared/settings';
+import { databaseOf } from './helpers/database';
 
-const database: Database = { 'alpha-f': { price: 1, name: 'Альфа', rank: 'F' }, 'beta-f': { price: 2.5, name: 'Бета', rank: 'F' } };
-const inputs = { database, settings: { ...DEFAULT_SETTINGS, commission: false } };
+const database = databaseOf({ 'alpha-f': { price: 1, name: 'Альфа', rank: 'F' }, 'beta-f': { price: 2.5, name: 'Бета', rank: 'F' } });
+const inputs = { database, names: null, settings: { ...DEFAULT_SETTINGS, commission: false } };
 
 const DESKTOP_WIDTH_PX = 1280;
 const PHONE_WIDTH_PX = 390;

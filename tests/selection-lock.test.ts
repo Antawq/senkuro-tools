@@ -4,8 +4,9 @@ import { createSelection, type Selection } from '../utils/selection/selection';
 import { APP_MOUNTED_ATTRIBUTE } from '../utils/shared/app-mounted';
 import type { FrameWait } from '../utils/shared/frame-wait';
 import { DEFAULT_SETTINGS } from '../utils/shared/settings';
+import { databaseOf } from './helpers/database';
 
-const inputs = { database: {}, settings: DEFAULT_SETTINGS };
+const inputs = { database: databaseOf({}), names: null, settings: DEFAULT_SETTINGS };
 const LOCK_ICON = '<span class="tag"><svg></svg></span>';
 const QUIET_ATTRIBUTE = 'data-senkutools-quiet-menu';
 

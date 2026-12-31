@@ -1,6 +1,6 @@
 import { isAppMounted } from '../shared/app-mounted';
 import { normalizeText, searchWordsOf } from '../shared/card-search';
-import type { Database } from '../shared/database';
+import type { NameBook } from '../shared/card-tables';
 import { childWithClass, element } from '../shared/dom';
 import { execute } from '../shared/graphql';
 import { SEARCH_CLASS } from '../shared/modal-filter-nodes';
@@ -33,6 +33,11 @@ export interface CharacterSuggestion {
   title: string;
 }
 
+interface CatalogSearch {
+  root: HTMLElement;
+  learnNames: (book: NameBook | null) => void;
+}
+
 interface IndexedCard extends CharacterSuggestion {
   text: string;
 }
@@ -44,34 +49,35 @@ interface CardCharacterData {
 export interface CardSearchHost {
   findCharacterId: (slug: string) => Promise<string | null>;
   applyCharacter: (characterId: string) => void;
+  requestNames: () => void;
 }
 
-const indexes = new WeakMap<Database, IndexedCard[]>();
+const indexes = new WeakMap<NameBook, IndexedCard[]>();
 
-function indexOf(database: Database): IndexedCard[] {
-  let index = indexes.get(database);
+function indexOf(names: NameBook): IndexedCard[] {
+  let index = indexes.get(names);
   if (!index) {
     const seen = new Set<string>();
     index = [];
-    for (const [slug, entry] of Object.entries(database)) {
-      const name = entry?.name?.trim();
-      if (!entry || !name) continue;
-      const title = entry.manga?.trim() ?? '';
+    for (const [slug, entry] of names) {
+      const name = entry.name.trim();
+      if (!name) continue;
+      const title = entry.manga.trim();
       const key = `${name}\n${title}`;
       if (seen.has(key)) continue;
       seen.add(key);
       index.push({ slug, name, title, text: normalizeText(`${name} ${title} ${slug.replaceAll('-', ' ')}`) });
     }
-    indexes.set(database, index);
+    indexes.set(names, index);
   }
   return index;
 }
 
-export function suggestCharacters(database: Database, query: string): CharacterSuggestion[] {
+export function suggestCharacters(names: NameBook, query: string): CharacterSuggestion[] {
   const words = searchWordsOf(query);
   if (words.length === 0) return [];
   const suggestions: CharacterSuggestion[] = [];
-  for (const card of indexOf(database)) {
+  for (const card of indexOf(names)) {
     if (!words.every((word) => card.text.includes(word))) continue;
     suggestions.push({ slug: card.slug, name: card.name, title: card.title });
     if (suggestions.length === SUGGESTION_LIMIT) break;
@@ -85,7 +91,8 @@ export async function fetchCharacterId(slug: string): Promise<string | null> {
   return typeof id === 'string' && id !== '' ? id : null;
 }
 
-export const createCardSearchHost = (pageDocument: Document): CardSearchHost => ({
+export const createCardSearchHost = (pageDocument: Document, requestNames: () => void): CardSearchHost => ({
+  requestNames,
   findCharacterId: fetchCharacterId,
   applyCharacter: (characterId) =>
     void pageDocument.dispatchEvent(new CustomEvent(characterFilterSignal.name, { detail: characterFilterSignal.encode({ characterId }) })),
@@ -101,7 +108,7 @@ function createOption(suggestion: CharacterSuggestion, pick: (suggestion: Charac
   return option;
 }
 
-function createSearch(readDatabase: () => Database, host: CardSearchHost): HTMLElement {
+function createSearch(host: CardSearchHost): CatalogSearch {
   const root = element('div', `${SEARCH_CLASS} ${SEARCH_CLASS}--open ${CARD_SEARCH_CLASS}`);
   const box = element('div', `${SEARCH_CLASS}__box`);
   const icon = element('span', `${SEARCH_CLASS}__close`);
@@ -123,6 +130,7 @@ function createSearch(readDatabase: () => Database, host: CardSearchHost): HTMLE
   list.setAttribute('role', 'listbox');
   list.hidden = true;
   let suggestions: CharacterSuggestion[] = [];
+  let names: NameBook | null = null;
 
   const showNote = (text: string): void => {
     list.replaceChildren(element('p', NOTE_CLASS, text));
@@ -138,8 +146,8 @@ function createSearch(readDatabase: () => Database, host: CardSearchHost): HTMLE
   };
   const refresh = (): void => {
     clear.hidden = input.value === '';
-    suggestions = suggestCharacters(readDatabase(), input.value);
-    if (input.value.trim() === '') {
+    suggestions = names ? suggestCharacters(names, input.value) : [];
+    if (!names || input.value.trim() === '') {
       list.hidden = true;
       return;
     }
@@ -154,7 +162,10 @@ function createSearch(readDatabase: () => Database, host: CardSearchHost): HTMLE
   };
 
   input.addEventListener('input', refresh);
-  input.addEventListener('focus', refresh);
+  input.addEventListener('focus', () => {
+    host.requestNames();
+    refresh();
+  });
   input.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && suggestions[0]) {
       event.preventDefault();
@@ -173,21 +184,30 @@ function createSearch(readDatabase: () => Database, host: CardSearchHost): HTMLE
   });
   box.append(icon, input, clear);
   root.append(box, list);
-  return root;
+  return {
+    root,
+    learnNames: (book) => {
+      if (names === book) return;
+      names = book;
+      if (root.contains(root.ownerDocument.activeElement)) refresh();
+    },
+  };
 }
 
-let currentDatabase: Database = {};
+const searchByRoot = new WeakMap<Element, CatalogSearch>();
 
-export function syncCardCatalogSearch(pageDocument: Document, database: Database, host: CardSearchHost): void {
-  currentDatabase = database;
+export function syncCardCatalogSearch(pageDocument: Document, names: NameBook | null, host: CardSearchHost): void {
   const catalog = pageDocument.querySelector(CATALOG);
   const isCardsCatalog = CARDS_CATALOG_PATH.test(pageDocument.defaultView?.location.pathname ?? '');
   const placed = pageDocument.querySelector(`.${CARD_SEARCH_CLASS}`);
   if (!catalog || !isCardsCatalog || !isAppMounted(pageDocument)) return placed?.remove();
-  if (placed?.parentElement === catalog) return;
+  const known = placed && searchByRoot.get(placed);
+  if (known && placed.parentElement === catalog) return known.learnNames(names);
   placed?.remove();
-  const search = createSearch(() => currentDatabase, host);
+  const search = createSearch(host);
+  searchByRoot.set(search.root, search);
+  search.learnNames(names);
   const nav = childWithClass(catalog, CATALOG_NAV_CLASS);
-  if (nav) nav.after(search);
-  else catalog.prepend(search);
+  if (nav) nav.after(search.root);
+  else catalog.prepend(search.root);
 }

@@ -2,17 +2,18 @@ import { describe, expect, it } from 'vitest';
 
 import { createRowFilter, priceOf, searchKeyOf } from '../utils/lists/row-filter';
 import { NO_FILTERS } from '../utils/lists/toolbar-filters';
-import type { Database } from '../utils/shared/database';
 import type { ListFilters } from '../utils/shared/list-filters';
 import type { RowFacts } from '../utils/shared/list-signal';
+import { databaseOf, namesOf } from './helpers/database';
 
-const database: Database = {
+const CARDS = {
   'uzumaki-naruto-f': { price: 1.5, name: 'Узумаки Наруто', rank: 'F', manga: 'Наруто' },
   'uchiha-sasuke-s': { price: 300, name: 'Учиха Саске', rank: 'S', manga: 'Наруто' },
   'monkey-d-luffy-x': { price: 1000, name: 'Луффи', rank: 'X', manga: 'Ван-Пис' },
 };
+const database = databaseOf(CARDS);
 
-const source = { database, commission: false };
+const source = { database, names: namesOf(CARDS), commission: false };
 
 const fact = (slug: string | null, extra: Partial<RowFacts> = {}): RowFacts => ({ slug, names: null, isShard: false, isLocked: false, ...extra });
 
@@ -74,10 +75,20 @@ describe('the words of a search', () => {
   });
 });
 
+describe('names that are read later', () => {
+  it('finds by the address at once and by the Russian name when the names are there', () => {
+    const shownWith = (query: string, names: typeof source.names | null) =>
+      ROWS.filter(createRowFilter({ ...NO_FILTERS, search: searchKeyOf(query) }, { ...source, names }));
+    expect(shownWith('луффи', null)).toEqual([]);
+    expect(shownWith('luffy', null)).toEqual([luffy]);
+    expect(shownWith('луффи', source.names)).toEqual([luffy]);
+  });
+});
+
 describe('the price of a card', () => {
   it('takes the commission off, rounds as the badge does, and is none for a card the database does not know', () => {
     expect(priceOf(sasuke, { database, commission: true })).toBe(240);
-    expect(priceOf(fact('x'), { database: { x: { price: 1.005, name: 'X', rank: 'F' } }, commission: false })).toBe(1);
+    expect(priceOf(fact('x'), { database: databaseOf({ x: { price: 1.005, name: 'X', rank: 'F' } }), commission: false })).toBe(1);
     expect(priceOf(stranger, source)).toBeNull();
     expect(priceOf(nameless, source)).toBeNull();
   });

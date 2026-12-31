@@ -1,4 +1,4 @@
-import type { Database } from '../shared/database';
+import type { Database } from '../shared/card-tables';
 import { execute, type Transport } from '../shared/graphql';
 import { F_UNIT, formatAmount, formatByRank, formatShardsByRank, formatUnpriced, valueSide, type Valuation } from '../shared/trade-value';
 import { fetchUserCards, type FetchOptions, type UserCard } from './user-cards';

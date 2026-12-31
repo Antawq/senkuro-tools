@@ -1,5 +1,5 @@
 import { PERCENT, PRICE_DECIMALS, effectivePrice } from './cards';
-import type { CardEntry, Database } from './database';
+import type { CardEntry, Database } from './card-tables';
 import type { ValueBasis } from './settings';
 
 export interface CardRef {
@@ -109,10 +109,10 @@ export function rankFromSlug(slug: string): string {
   return NO_RANK;
 }
 
-const unpricedRank = (slug: string | null, db: Database): string => (slug ? db[slug]?.rank || rankFromSlug(slug) : NO_RANK);
+const unpricedRank = (slug: string | null, db: Database): string => (slug ? db.find(slug)?.rank || rankFromSlug(slug) : NO_RANK);
 
 const pricedEntry = (slug: string | null, db: Database): CardEntry | null => {
-  const entry = slug ? db[slug] : undefined;
+  const entry = slug ? db.find(slug) : undefined;
   return entry && typeof entry.price === 'number' && Number.isFinite(entry.price) ? entry : null;
 };
 

@@ -1,5 +1,5 @@
 import { PRICE_DECIMALS, effectivePrice } from '../shared/cards';
-import type { Database } from '../shared/database';
+import type { Database } from '../shared/card-tables';
 import { amountOf, F_UNIT, valueSide, type Valuation } from '../shared/trade-value';
 import type { ArchiveEntry } from './poster-archive';
 import type { PosterArt } from './poster-art';
@@ -107,7 +107,7 @@ const pageRefOf = (session: PosterSession, index: number): PageRef | undefined =
   session.pages.length > 1 ? { number: index + 1, count: session.pages.length } : undefined;
 
 function priceTextOf(slug: string, { database }: PosterDialogHost, isCommissionEnabled: boolean): string | null {
-  const entry = database[slug];
+  const entry = database.find(slug);
   return entry ? `${effectivePrice(entry.price, isCommissionEnabled).toFixed(PRICE_DECIMALS)}${entry.rank}` : null;
 }
 
@@ -145,7 +145,7 @@ function contentOf(settings: ContentSettings, cards: readonly ShownCard[], sessi
       selected: card.shard ? { slug: card.slug, quantity: card.quantity, shard: true } : { slug: card.slug, quantity: card.quantity },
       image: card.image,
       priceText: settings.shouldShowPrices ? priceTextOf(card.slug, session.host, settings.isCommissionEnabled) : null,
-      rank: session.arts.get(card.slug)?.rank ?? session.host.database[card.slug]?.rank,
+      rank: session.arts.get(card.slug)?.rank ?? session.host.database.find(card.slug)?.rank,
       isVeiled: settings.isExplicitVeiled && session.arts.get(card.slug)?.isExplicit === true,
     })),
     heading: settings.heading,

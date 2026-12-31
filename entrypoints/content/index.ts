@@ -16,14 +16,17 @@ import '@/assets/selection.css';
 import '@/assets/poster.css';
 import '@/assets/catalog.css';
 import { defineContentScript } from '#imports';
+import priceTable from 'virtual:card-prices';
 
 import { watchEarlyCards } from '@/utils/badges/early-cards';
 import { createPriceBadges, type PriceBadges } from '@/utils/badges/price-badges';
 import { APP_MOUNTED_EVENT } from '@/utils/shared/app-mounted';
 import { CARD_LINK } from '@/utils/shared/cards';
-import { loadDatabase } from '@/utils/shared/database';
+import { loadNames } from '@/utils/shared/card-names';
+import { createDatabase } from '@/utils/shared/card-tables';
 import { whenDocumentReady } from '@/utils/shared/document-ready';
 import { SENKURO_MATCHES } from '@/utils/shared/hosts';
+import { createNameSource } from '@/utils/shared/name-source';
 import { createPageLoop, type PageLoop } from '@/utils/shared/page-loop';
 import { loadSettings, watchSettings, type SettingKey, type Settings } from '@/utils/shared/settings';
 import { createTokenBar } from '@/utils/token/token-bar';
@@ -56,9 +59,11 @@ export default defineContentScript({
   runAt: 'document_start',
   async main(ctx) {
     const isTouch = isTouchDevice();
-    const badges = createPriceBadges({ touch: isTouch });
-    const [savedSettings, database] = await Promise.all([loadSettings(), loadDatabase()]);
-    let settings = savedSettings;
+    let syncPage: (() => void) | null = null;
+    const names = createNameSource(loadNames, () => syncPage?.());
+    const badges = createPriceBadges({ touch: isTouch, findName: names.find });
+    const database = createDatabase(priceTable);
+    let settings = await loadSettings();
     const drawBadges = (cards: HTMLAnchorElement[]): void => badges.update(database, settings, cards);
     const stopEarlyCards = watchEarlyCards(document, drawBadges);
     await whenDocumentReady(document);
@@ -68,19 +73,20 @@ export default defineContentScript({
     const nextFrame = (run: () => void): void => {
       if (!ctx.isInvalid) ctx.requestAnimationFrame(run);
     };
-    const page = createPageLoop({ root: document.body, nextFrame, readInputs: () => ({ database, settings }) });
-    const host: PageHost = { ctx, isTouch, nextFrame, schedule: page.schedule };
+    const page = createPageLoop({ root: document.body, nextFrame, readInputs: () => ({ database, names: names.read(), settings }) });
+    const host: PageHost = { ctx, isTouch, nextFrame, schedule: page.schedule, requestNames: names.request };
     page.start([
       { name: 'price badges', place: CARD_LINK, sync: ({ cards }) => drawBadges(cards) },
       installTradeTotals(host),
       ...installProfile(host),
       ...installCardLists(host),
       ...installSelection(host),
-      ...createCatalogFeatures(),
+      ...createCatalogFeatures(host),
     ]);
     const settingHandlers = createSettingHandlers(host, badges, page);
     installSiteSearch(host);
     ctx.onInvalidated(page.stop);
+    ctx.onInvalidated(() => (syncPage = null));
     ctx.onInvalidated(
       watchSettings(settings, (next, key) => {
         settings = next;
@@ -95,6 +101,7 @@ export default defineContentScript({
 
     applySummaryFontSize(settings);
     settingHandlers.showToken(settings);
+    syncPage = page.syncAll;
     page.syncAll();
   },
 });

@@ -56,7 +56,10 @@ export function installCardLists(host: PageHost): PageFeature[] {
     failInventorySearch(toolbar);
     windowFilters.fail(toolbar);
   });
-  const changeList: ChangeList = (toolbar, change) => controllers.forEach((controller) => controller.change(toolbar, change));
+  const changeList: ChangeList = (toolbar, change) => {
+    if (change.isSearchEntered || change.search) host.requestNames();
+    controllers.forEach((controller) => controller.change(toolbar, change));
+  };
   const windowFilters = createModalFilters({
     changeList,
     onChoose: (toolbar, { lock, shards }) => remember(toolbar, { ...(lock && { lock }), ...(shards && { shardView: shards }) }),
@@ -88,7 +91,7 @@ export function installCardLists(host: PageHost): PageFeature[] {
     {
       name: 'card lists',
       place: LIST_TOOLBARS,
-      sync: ({ database, settings: { commission } }) => controllers.forEach((controller) => controller.sync({ database, commission })),
+      sync: ({ database, names, settings: { commission } }) => controllers.forEach((controller) => controller.sync({ database, names, commission })),
     },
     { name: 'window refresh', place: TRADE_WINDOW, sync: () => syncModalRefreshButtons(windowRefresh) },
   ];

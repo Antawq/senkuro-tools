@@ -3,15 +3,17 @@ import { describe, expect, it } from 'vitest';
 import type { UserCard } from '../utils/profile/user-cards';
 import { calculateProfileValue, fetchProfileCards, fetchProfileUser } from '../utils/profile/profile-cards';
 import { answerCollection, type CollectionRequest, type ServedCard } from './helpers/collection-server';
+import { databaseOf } from './helpers/database';
 
 const plain = { commission: false, valueBySplit: false, valueBasis: 'bank' as const, excludeShards: false };
 
-const mockDb = {
+const CARDS = {
   'soran-f': { price: 1.25, name: 'Соран', rank: 'F' },
   'luffy-s': { price: 5.0, name: 'Луффи', rank: 'S' },
   'zoro-r': { price: 2.0, name: 'Зоро', rank: 'R' },
   'nami-d': { price: 2.5, name: 'Нами', rank: 'D' },
 };
+const mockDb = databaseOf(CARDS);
 
 describe('profile-cards', () => {
   describe('fetchProfileUser', () => {
@@ -139,7 +141,7 @@ describe('profile-cards', () => {
     });
 
     it('keeps an X rank card from the database apart from cards the database does not know and lists ? last', () => {
-      const database = { ...mockDb, 'boss-x': { price: 9, name: 'Босс', rank: 'X' } };
+      const database = databaseOf({ ...CARDS, 'boss-x': { price: 9, name: 'Босс', rank: 'X' } });
       const cards: UserCard[] = [
         { slug: 'brand-new-s', quantity: 2, shard: false },
         { slug: 'boss-x', quantity: 1, shard: false },

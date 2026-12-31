@@ -29,7 +29,16 @@ export function installSelection({ ctx, isTouch, nextFrame, schedule }: PageHost
         openPosterDialog(
           cards,
           profileSlug,
-          createPosterDialogHost({ pageDocument: document, ...inputs, choices, saveChoices, fetchNickname, nextFrame, isTouch })
+          createPosterDialogHost({
+            pageDocument: document,
+            database: inputs.database,
+            settings: inputs.settings,
+            choices,
+            saveChoices,
+            fetchNickname,
+            nextFrame,
+            isTouch,
+          })
         );
     },
   };
@@ -47,8 +56,8 @@ export function installSelection({ ctx, isTouch, nextFrame, schedule }: PageHost
     {
       name: 'card poster',
       place: USER_CARD_FILTERS,
-      sync: ({ database, settings }) => {
-        inputs = { database, settings };
+      sync: ({ database, names, settings }) => {
+        inputs = { database, names, settings };
         syncPosterButton(document, posterHost);
       },
     },

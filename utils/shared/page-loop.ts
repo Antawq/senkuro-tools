@@ -1,9 +1,10 @@
 import { addedCards, CARD_LINK } from './cards';
-import type { Database } from './database';
+import type { Database, NameBook } from './card-tables';
 import type { Settings } from './settings';
 
 export interface PageInputs {
   database: Database;
+  names: NameBook | null;
   settings: Settings;
 }
 

@@ -15,6 +15,7 @@ import {
 import { POSTER_CARDS_PER_PAGE } from '../utils/poster/poster-layout';
 import type { PosterContent } from '../utils/poster/poster-render';
 import { DEFAULT_SETTINGS } from '../utils/shared/settings';
+import { databaseOf } from './helpers/database';
 
 const cardOf = (slug: string, overrides: Partial<SelectedCard> = {}): SelectedCard => ({ slug, quantity: 1, ...overrides });
 
@@ -67,7 +68,7 @@ const createRig = (overrides: Partial<PosterDialogHost> = {}): Rig => {
   const saveChoices = vi.fn<PosterDialogHost['saveChoices']>();
   const host: PosterDialogHost = {
     pageDocument: document,
-    database: { 'alpha-s': { price: 10, name: 'Alpha', rank: 'S' } },
+    database: databaseOf({ 'alpha-s': { price: 10, name: 'Alpha', rank: 'S' } }),
     settings: { ...DEFAULT_SETTINGS, commission: true },
     choices: DEFAULT_CHOICES,
     saveChoices,
@@ -1098,14 +1099,20 @@ describe('the choices of the last poster', () => {
 
 describe('the prices of a poster', () => {
   it('come with the sum of every selected card, not only of the shown page, and go with it', async () => {
-    const rig = createRig({ settings: { ...DEFAULT_SETTINGS, commission: false }, database: { 'alpha-f': { price: 2, name: 'Alpha', rank: 'F' } } });
+    const rig = createRig({
+      settings: { ...DEFAULT_SETTINGS, commission: false },
+      database: databaseOf({ 'alpha-f': { price: 2, name: 'Alpha', rank: 'F' } }),
+    });
     await openReady(rig, [...Array.from({ length: POSTER_CARDS_PER_PAGE }, (_, index) => cardOf(`x${index}-f`)), cardOf('alpha-f', { quantity: 3 })]);
     expect(rig.contents[0]?.total).toBeNull();
     change(toggle('prices'), true);
     await rig.flushFrames();
     expect(rig.contents.at(-1)?.total).toMatch(/^Всего: [\d.]+F\?$/);
     closePosterDialogs(document);
-    const priced = createRig({ settings: { ...DEFAULT_SETTINGS, commission: false }, database: { 'alpha-f': { price: 2, name: 'Alpha', rank: 'F' } } });
+    const priced = createRig({
+      settings: { ...DEFAULT_SETTINGS, commission: false },
+      database: databaseOf({ 'alpha-f': { price: 2, name: 'Alpha', rank: 'F' } }),
+    });
     await openReady(priced, [cardOf('alpha-f', { quantity: 3 })]);
     change(toggle('prices'), true);
     await priced.flushFrames();

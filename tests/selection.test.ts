@@ -2,15 +2,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createSelection, type Selection, type SelectionHost } from '../utils/selection/selection';
 import { APP_MOUNTED_ATTRIBUTE } from '../utils/shared/app-mounted';
-import type { Database } from '../utils/shared/database';
 import { keptRowsSignal, SELECTION_CHANGED_EVENT } from '../utils/shared/selection-signal';
 import { DEFAULT_SETTINGS } from '../utils/shared/settings';
+import { databaseOf } from './helpers/database';
 
-const database: Database = {
+const database = databaseOf({
   'alpha-f': { price: 1, name: 'Альфа', rank: 'F' },
   'beta-f': { price: 2.5, name: 'Бета', rank: 'F' },
-};
-const inputs = { database, settings: { ...DEFAULT_SETTINGS, commission: false } };
+});
+const inputs = { database, names: null, settings: { ...DEFAULT_SETTINGS, commission: false } };
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 

@@ -14,13 +14,14 @@ import {
   updateProfileBadge,
   WIDGET_ID,
 } from '../utils/profile/profile-dom';
+import { databaseOf } from './helpers/database';
 
-const db = {
+const db = databaseOf({
   'soran-f': { price: 1, name: 'Соран', rank: 'F' },
   'luffy-s': { price: 2, name: 'Луффи', rank: 'S' },
   'zoro-r': { price: 2, name: 'Зоро', rank: 'R' },
   'nami-a': { price: 1, name: 'Нами', rank: 'A' },
-};
+});
 
 const plain = { commission: false, valueBySplit: false, valueBasis: 'bank' as const, excludeShards: false };
 

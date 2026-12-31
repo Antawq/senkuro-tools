@@ -1,5 +1,5 @@
 import { isAppMounted } from '../shared/app-mounted';
-import type { Database } from '../shared/database';
+import type { Database } from '../shared/card-tables';
 import { element } from '../shared/dom';
 import { chevronIcon, refreshIcon } from '../shared/svg';
 import { R_RANK, UNKNOWN_LEGEND, UNKNOWN_MARK, type Valuation } from '../shared/trade-value';

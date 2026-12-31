@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 
-import type { Database } from '../utils/shared/database';
 import {
   compareR,
   compareSides,
@@ -13,8 +12,9 @@ import {
   type CardRef,
   type Valuation,
 } from '../utils/shared/trade-value';
+import { databaseOf } from './helpers/database';
 
-const db: Database = {
+const db = databaseOf({
   's-card': { price: 1.25, name: 'S', rank: 'S' },
   'a-card': { price: 1.5, name: 'A', rank: 'A' },
   'b-card': { price: 1.25, name: 'B', rank: 'B' },
@@ -22,7 +22,7 @@ const db: Database = {
   'f-card': { price: 1.25, name: 'F', rank: 'F' },
   'd-card': { price: 2, name: 'D', rank: 'D' },
   'r-card': { price: 1.25, name: 'R', rank: 'R' },
-};
+});
 
 const plain: Valuation = { commission: true, valueBySplit: false, valueBasis: 'bank', excludeShards: false };
 
@@ -197,7 +197,7 @@ describe('valueSide', () => {
   });
 
   it('takes the rank of a database card without a price from the database', () => {
-    const side = valueSide({ cards: [card('odd-name')], hidden: 0 }, { 'odd-name': { price: Number.NaN, name: '', rank: 'B' } }, plain);
+    const side = valueSide({ cards: [card('odd-name')], hidden: 0 }, databaseOf({ 'odd-name': { price: Number.NaN, name: '', rank: 'B' } }), plain);
     expect(formatUnpriced(side.unknown)).toEqual(['1B?']);
   });
 
@@ -309,7 +309,7 @@ describe('valueSide', () => {
   });
 
   it('still flags a rank the forge and R both do not know', () => {
-    const side = valueSide({ cards: [card('x-card')], hidden: 0 }, { 'x-card': { price: 1.25, name: 'X', rank: 'X' } }, plain);
+    const side = valueSide({ cards: [card('x-card')], hidden: 0 }, databaseOf({ 'x-card': { price: 1.25, name: 'X', rank: 'X' } }), plain);
     expect(side.beyondF).toBe(true);
     expect(side.complete).toBe(false);
     expect(hasR(side)).toBe(false);
