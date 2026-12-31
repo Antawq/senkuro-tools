@@ -90,24 +90,6 @@
   font-size: 1.4rem;
 }
 
-.senkutools-poster__heading {
-  width: 100%;
-  height: var(--height-md);
-  padding: 0 8px;
-  border: 1px solid var(--border-tertiary);
-  border-radius: var(--border-radius-md);
-  background: var(--bg-tertiary);
-  color: var(--text-primary);
-  font: inherit;
-  font-size: 1.6rem;
-  outline: none;
-  transition: background var(--senkuro-hover);
-}
-
-.senkutools-poster__heading:focus {
-  background: var(--bg-secondary);
-}
-
 .senkutools-poster__toggle {
   position: relative;
   display: flex;
@@ -164,21 +146,9 @@
   display: none;
 }
 
-@media (hover: hover) {
-  .senkutools-poster__heading:hover {
-    background: var(--bg-secondary);
-  }
-}
-
 @media (max-width: 576px) {
   .senkutools-poster__control {
     order: -1;
-  }
-}
-
-@media (min-width: 992px) {
-  .senkutools-poster__heading {
-    font-size: 1.4rem;
   }
 }
 
