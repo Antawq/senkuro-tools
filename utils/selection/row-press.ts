@@ -15,13 +15,14 @@ const click = (row: Element): void => void row.dispatchEvent(new MouseEvent('cli
 
 const point = (row: Element, name: 'pointerdown' | 'pointerup'): void => void row.dispatchEvent(new PointerEvent(name, { bubbles: true }));
 
-const ignoreHand = (event: Event): void => {
-  if (event.isTrusted) event.stopImmediatePropagation();
-};
-
 export function createRowPress(pageDocument: Document, runAfter: (run: () => void, delayMs: number) => void): RowPress {
   const picked = new Set<Element>();
   let first: Element | null = null;
+  let heldUntil = 0;
+
+  const ignoreHand = (event: Event): void => {
+    if (event.isTrusted && Date.now() < heldUntil) event.stopImmediatePropagation();
+  };
 
   const pick = (row: Element): void => {
     if (!picked.delete(row)) picked.add(row);
@@ -41,6 +42,7 @@ export function createRowPress(pageDocument: Document, runAfter: (run: () => voi
 
   const start = (row: Element): void => {
     first = row;
+    heldUntil = Date.now() + SITE_LONG_PRESS_MS + MARGIN_MS;
     for (const name of HAND_EVENTS) pageDocument.addEventListener(name, ignoreHand, true);
     point(row, 'pointerdown');
     runAfter(() => {

@@ -85,6 +85,16 @@ describe('pressing the cards of the site', () => {
     document.body.removeEventListener('pointermove', moves);
   });
 
+  it('lets the pointer go in time even when the extension stops halfway', () => {
+    const moves = vi.fn<() => void>();
+    document.body.addEventListener('pointermove', moves);
+    createRowPress(document, () => undefined).toggle([row(0)]);
+    vi.advanceTimersByTime(400);
+    row(0).dispatchEvent(byHand(new PointerEvent('pointermove', { bubbles: true })));
+    expect(moves).toHaveBeenCalledTimes(1);
+    document.body.removeEventListener('pointermove', moves);
+  });
+
   it('says whether it is starting', () => {
     expect(press.isStarting()).toBe(false);
     press.toggle([row(0)]);
