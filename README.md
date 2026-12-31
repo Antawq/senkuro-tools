@@ -20,7 +20,7 @@ Click the extension icon to open the settings.
 - Selected cards in one window, kept from search to search
 - Card poster (PNG, JPEG or WebP)
 - Character search in your cards, trade windows, the deck builder and the card catalog
-- Filters by price, lock and shards
+- Filters by price, lock and shards, by character, card, pack and title in the search field
 - Filter reset in the title catalog
 - Better site search
 - Copy a card's name (off by default)

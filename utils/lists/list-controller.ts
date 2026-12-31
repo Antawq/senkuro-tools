@@ -1,5 +1,6 @@
 import { PERCENT } from '../shared/cards';
 import { writeAttribute } from '../shared/dom';
+import { isQualified } from '../shared/search-terms';
 import { canFilterLists, type ListChange, type PriceRange } from '../shared/list-filters';
 import type { ListScope } from '../shared/list-scope';
 import { listRowsSignal, listStateSignal, type ListOrder, type ListRows, type RowFacts, type ViewSort } from '../shared/list-signal';
@@ -35,11 +36,17 @@ export interface ListHost {
   filtersFailed?: (toolbar: Element) => void;
 }
 
+export interface ReadRows {
+  rows: readonly RowFacts[];
+  isWhole: boolean;
+}
+
 export interface ListController {
   sync: (source: ListSource) => void;
   sortByPrice: (toolbar: Element) => void;
   change: (toolbar: Element, change: ListChange) => void;
   readFound: () => readonly RowFacts[] | null;
+  readRows: (toolbar: Element) => ReadRows | null;
   handleClick: (event: Event) => void;
   handleState: (event: Event) => void;
   handleRows: (event: Event) => void;
@@ -67,6 +74,8 @@ interface ControllerState {
 const EMPTY_SHELF: RowShelf = { head: [], tail: [] };
 
 const percentOf = (loaded: number, total: number | null): number | null => (total ? Math.min(PERCENT, Math.floor((loaded * PERCENT) / total)) : null);
+
+const isWaitingForPacks = (toolbar: Element, { packs }: ListSource): boolean => packs === null && isQualified(readFilters(toolbar).search ?? '', 'pack');
 
 const isWanted = (toolbar: Element): boolean => isPriceMode(toolbar) || isFiltered(toolbar);
 
@@ -167,9 +176,9 @@ function ordersNow(state: ControllerState, toolbar: Element, source: ListSource)
 
 function answerList(state: ControllerState, toolbar: Element, source: ListSource): void {
   const { viewId, shelf, phase } = state;
-  if (viewId === null || !(isWanted(toolbar) || state.sent)) return;
+  if (viewId === null || !(isWanted(toolbar) || state.sent) || isWaitingForPacks(toolbar, source)) return;
   const question = questionOf(toolbar, source);
-  const lookedAt = JSON.stringify([question, viewId, shelf.head.length, shelf.tail.length, phase, source.names !== null]);
+  const lookedAt = JSON.stringify([question, viewId, shelf.head.length, shelf.tail.length, phase, source.names !== null, source.packs?.length]);
   if (state.lookedAt === lookedAt) return;
   state.lookedAt = lookedAt;
   const orders = ordersNow(state, toolbar, source);
@@ -367,6 +376,12 @@ function handleViewRows(state: ControllerState, event: Event): void {
   state.host.schedule();
 }
 
+function readRows({ place, shelf, viewId, phase }: ControllerState, toolbar: Element): ReadRows | null {
+  if (place?.toolbar !== toolbar || viewId === null) return null;
+  shelf.rows ??= [...shelf.head, ...shelf.tail];
+  return { rows: shelf.rows, isWhole: phase === 'whole' };
+}
+
 function readFound({ phase, place, sent, shelf }: ControllerState): readonly RowFacts[] | null {
   if (phase !== 'whole' || !sent || !place || !isFiltered(place.toolbar)) return null;
   sent.found ??= sent.orders.descending.flatMap((index) => rowAt(shelf, index) ?? []);
@@ -397,6 +412,7 @@ export function createListController(pageDocument: Document, scope: ListScope, h
     sortByPrice: (toolbar) => sortByPrice(state, toolbar),
     change: (toolbar, change) => changeList(state, toolbar, change),
     readFound: () => readFound(state),
+    readRows: (toolbar) => readRows(state, toolbar),
     handleClick: (event) => handleSortClick(state, event),
     handleState: (event) => handleViewState(state, event),
     handleRows: (event) => handleViewRows(state, event),

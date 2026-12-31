@@ -23,6 +23,9 @@ export interface ListState {
 
 export interface RowFacts {
   slug: string | null;
+  cardId: string | null;
+  rank: string | null;
+  name: string | null;
   names: string | null;
   isShard: boolean;
   isLocked: boolean;
@@ -68,8 +71,8 @@ const isIndexList = (candidate: unknown): candidate is number[] => Array.isArray
 const isTextOrNull = (candidate: unknown): boolean => candidate === null || typeof candidate === 'string';
 
 const isRowFacts = (candidate: unknown): boolean => {
-  const { slug, names, isShard, isLocked } = (candidate ?? {}) as Partial<RowFacts>;
-  return isTextOrNull(slug) && isTextOrNull(names) && typeof isShard === 'boolean' && typeof isLocked === 'boolean';
+  const { slug, cardId, rank, name, names, isShard, isLocked } = (candidate ?? {}) as Partial<RowFacts>;
+  return [slug, cardId, rank, name, names].every(isTextOrNull) && typeof isShard === 'boolean' && typeof isLocked === 'boolean';
 };
 
 const isRowFactsList = (candidate: unknown): candidate is RowFacts[] => Array.isArray(candidate) && candidate.every(isRowFacts);

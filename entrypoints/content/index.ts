@@ -8,6 +8,7 @@ import '@/assets/paging-sentinel.css';
 import '@/assets/toolbar-panel.css';
 import '@/assets/lock-filter.css';
 import '@/assets/modal-search.css';
+import '@/assets/suggestions.css';
 import '@/assets/site-fixes.css';
 import '@/assets/token-bar.css';
 import '@/assets/trade-summary.css';
@@ -26,6 +27,8 @@ import { loadNames } from '@/utils/shared/card-names';
 import { createDatabase } from '@/utils/shared/card-tables';
 import { whenDocumentReady } from '@/utils/shared/document-ready';
 import { SENKURO_MATCHES } from '@/utils/shared/hosts';
+import { fetchCardPacks, type PackBook } from '@/utils/shared/card-packs';
+import { createLateSource } from '@/utils/shared/late-source';
 import { createNameSource } from '@/utils/shared/name-source';
 import { createPageLoop, type PageLoop } from '@/utils/shared/page-loop';
 import { loadSettings, watchSettings, type SettingKey, type Settings } from '@/utils/shared/settings';
@@ -61,6 +64,7 @@ export default defineContentScript({
     const isTouch = isTouchDevice();
     let syncPage: (() => void) | null = null;
     const names = createNameSource(loadNames, () => syncPage?.());
+    const packs = createLateSource<PackBook>(fetchCardPacks, [], () => syncPage?.());
     const badges = createPriceBadges({ touch: isTouch, findName: names.find });
     const database = createDatabase(priceTable);
     let settings = await loadSettings();
@@ -73,8 +77,9 @@ export default defineContentScript({
     const nextFrame = (run: () => void): void => {
       if (!ctx.isInvalid) ctx.requestAnimationFrame(run);
     };
-    const page = createPageLoop({ root: document.body, nextFrame, readInputs: () => ({ database, names: names.read(), settings }) });
-    const host: PageHost = { ctx, isTouch, nextFrame, schedule: page.schedule, requestNames: names.request };
+    const readBooks = () => ({ names: names.read(), packs: packs.read() });
+    const page = createPageLoop({ root: document.body, nextFrame, readInputs: () => ({ database, ...readBooks(), settings }) });
+    const host: PageHost = { ctx, isTouch, nextFrame, schedule: page.schedule, readBooks, requestNames: names.request, requestPacks: packs.request };
     const lists = installCardLists(host);
     page.start([
       { name: 'price badges', place: CARD_LINK, sync: ({ cards }) => drawBadges(cards) },

@@ -26,7 +26,7 @@ const windowHtml = (step: keyof typeof STEPS = 'partner') => `
   </div>`;
 
 const changeList = vi.fn<(toolbar: Element, change: ListChange) => void>();
-const sync = () => syncModalFilters(document, { changeList });
+const sync = () => syncModalFilters(document, { suggest: () => null, changeList });
 
 const show = (step: keyof typeof STEPS = 'partner') => {
   document.body.innerHTML = windowHtml(step);
@@ -217,7 +217,7 @@ describe('the search field of a window', () => {
 describe('a list that could not be read', () => {
   it('gives the whole list back, and offers to try the search again, which it does not do by itself', () => {
     document.body.innerHTML = windowHtml('partner');
-    const filters = createModalFilters({ changeList });
+    const filters = createModalFilters({ suggest: () => null, changeList });
     filters.sync();
     chooseLock('locked');
     chooseShards('Карты');
@@ -236,7 +236,7 @@ describe('a list that could not be read', () => {
 
   it('is not a failed search when nothing was typed', () => {
     document.body.innerHTML = windowHtml('partner');
-    const filters = createModalFilters({ changeList });
+    const filters = createModalFilters({ suggest: () => null, changeList });
     filters.sync();
     chooseLock('locked');
     filters.fail(toolbar());
@@ -296,7 +296,7 @@ describe('every toolbar sync together', () => {
 
   it('restores the choices of the last window and reports only what the user chooses', () => {
     const chosen: ChosenFilters[] = [];
-    const filters = createModalFilters({ changeList, onChoose: (_toolbar, choice) => void chosen.push(choice) });
+    const filters = createModalFilters({ suggest: () => null, changeList, onChoose: (_toolbar, choice) => void chosen.push(choice) });
     document.body.innerHTML = windowHtml('partner');
     filters.restore(toolbar(), { lock: 'unlocked', shards: 'cards' });
     expect(askedOf()).toEqual({ ...NOTHING_ASKED, lock: 'unlocked', shards: 'cards' });

@@ -1,5 +1,5 @@
 import { canFilterLists, type ChangeList, type LockView, type ShardView } from '../shared/list-filters';
-import type { SearchFieldHost } from '../shared/search-field';
+import type { SearchFieldHost, SuggestTerms } from '../shared/search-field';
 import { MODAL, PICKER, TOOLBAR, isPartnerStep, isUserCardsStep } from '../shared/trade-modal';
 import { removeLockControl, syncLockControl } from './lock-filter';
 import { removeSearchControl, syncSearchControl, type ModalSearchHost } from './modal-search';
@@ -17,6 +17,7 @@ export type ChosenFilters = Partial<Pick<WindowFilters, 'lock' | 'shards'>>;
 
 export interface ModalFiltersHost {
   changeList: ChangeList;
+  suggest: SuggestTerms;
   onChoose?: (toolbar: Element, chosen: ChosenFilters) => void;
 }
 
@@ -34,12 +35,17 @@ const filtersOf = (modal: Element): WindowFilters => filtersByModal.get(modal) ?
 
 const noteFilters = (modal: Element, patch: Partial<WindowFilters>): void => void filtersByModal.set(modal, { ...filtersOf(modal), ...patch });
 
-function searchHostOf({ toolbar }: FilteredWindow, { changeList }: ModalFiltersHost, change: (patch: Partial<WindowFilters>) => void): ModalSearchHost {
+function searchHostOf(
+  { toolbar }: FilteredWindow,
+  { changeList, suggest }: ModalFiltersHost,
+  change: (patch: Partial<WindowFilters>) => void
+): ModalSearchHost {
   const field: SearchFieldHost = {
     change: (query) => change({ query, hasSearchFailed: false }),
     retry: () => change({ hasSearchFailed: false }),
     enter: () => changeList(toolbar, { isSearchEntered: true }),
     leave: () => changeList(toolbar, { isSearchEntered: false }),
+    suggest: (typed) => suggest(toolbar, typed),
   };
   return { ...field, toggle: (isSearchOpen) => change({ isSearchOpen }) };
 }

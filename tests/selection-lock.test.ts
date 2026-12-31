@@ -7,7 +7,7 @@ import { DEFAULT_SETTINGS } from '../utils/shared/settings';
 import { databaseOf } from './helpers/database';
 import { createSelectionHost } from './helpers/selection-host';
 
-const inputs = { database: databaseOf({}), names: null, settings: DEFAULT_SETTINGS };
+const inputs = { database: databaseOf({}), names: null, packs: null, settings: DEFAULT_SETTINGS };
 const LOCK_ICON = '<span class="tag"><svg></svg></span>';
 const QUIET_ATTRIBUTE = 'data-senkutools-quiet-menu';
 

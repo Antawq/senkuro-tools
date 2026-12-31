@@ -70,12 +70,29 @@ interface CrawlAnswer {
 
 export const slugOf = (row: Row): string | null => (typeof row.node.card?.slug === 'string' ? row.node.card.slug : null);
 
-export function namesOf(row: Row): string | null {
-  const titles = row.node.card?.titles;
-  if (!Array.isArray(titles)) return null;
-  const names = (titles as ({ content?: unknown } | null)[]).map((title) => title?.content).filter((name) => typeof name === 'string');
-  return names.join(' ') || null;
+const SITE_LANGUAGE = 'RU';
+
+interface CardTitle {
+  lang?: unknown;
+  content: string;
 }
+
+const titlesOf = ({ node: { card } }: Row): CardTitle[] =>
+  Array.isArray(card?.titles) ? (card.titles as (Partial<CardTitle> | null)[]).filter((title): title is CardTitle => typeof title?.content === 'string') : [];
+
+export const cardIdOf = (row: Row): string | null => (typeof row.node.card?.id === 'string' ? row.node.card.id : null);
+
+export const rankOf = (row: Row): string | null => (typeof row.node.card?.rank === 'string' ? row.node.card.rank : null);
+
+export function shownNameOf(row: Row): string | null {
+  const titles = titlesOf(row);
+  return (titles.find(({ lang }) => lang === SITE_LANGUAGE) ?? titles[0])?.content ?? null;
+}
+
+export const namesOf = (row: Row): string | null =>
+  titlesOf(row)
+    .map(({ content }) => content)
+    .join(' ') || null;
 
 export const modifierOf = (modifier: unknown): number => (typeof modifier === 'number' ? modifier : 0);
 

@@ -7,6 +7,7 @@ describe('the text of an empty list', () => {
   it('names the filter that left nothing, the narrowest one first', () => {
     const range = { min: 1, max: null };
     expect(emptyTextOf({ range, search: 'x', lock: 'locked', shards: 'cards' })).toBe('Персонаж не найден');
+    expect(emptyTextOf({ range, search: 'x,-пак:y', lock: 'locked', shards: 'cards' })).toBe('Карты не найдены');
     expect(emptyTextOf({ range, search: null, lock: 'locked', shards: 'cards' })).toBe('Нет карт в этом диапазоне цен');
     expect(emptyTextOf({ ...NO_FILTERS, lock: 'unlocked', shards: 'cards' })).toBe('Нет доступных карт (все заблокированы)');
     expect(emptyTextOf({ ...NO_FILTERS, lock: 'locked' })).toBe('Нет заблокированных карт');

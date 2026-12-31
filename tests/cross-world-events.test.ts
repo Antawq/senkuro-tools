@@ -82,8 +82,16 @@ describe('cross-world events', () => {
 
   it('send the crawled rows and the price order as the same text', () => {
     expect(
-      listRowsSignal.encode({ scope: 'grid', viewId: 3, head: [{ slug: 'a-b', names: 'Имя', isShard: false, isLocked: true }], tail: [], isWhole: false })
-    ).toBe('{"scope":"grid","viewId":3,"head":[{"slug":"a-b","names":"Имя","isShard":false,"isLocked":true}],"tail":[],"isWhole":false}');
+      listRowsSignal.encode({
+        scope: 'grid',
+        viewId: 3,
+        head: [{ slug: 'a-b', cardId: 'Q0FSRDox', rank: 'S', name: 'Имя', names: 'Имя', isShard: false, isLocked: true }],
+        tail: [],
+        isWhole: false,
+      })
+    ).toBe(
+      '{"scope":"grid","viewId":3,"head":[{"slug":"a-b","cardId":"Q0FSRDox","rank":"S","name":"Имя","names":"Имя","isShard":false,"isLocked":true}],"tail":[],"isWhole":false}'
+    );
     expect(listOrderSignal.encode({ scope: 'picker', viewId: 3, revision: 2, isContinued: true, descending: [0, -1], ascending: [-1, 0] })).toBe(
       '{"scope":"picker","viewId":3,"revision":2,"isContinued":true,"descending":[0,-1],"ascending":[-1,0]}'
     );

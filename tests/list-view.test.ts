@@ -186,10 +186,15 @@ describe('starting', () => {
     view.start('site');
     crawls[0]?.take({ ...partOf([]), head: [rowOf('a', 0, true)], tail: [rowOf('z', 1)] });
     crawls[0]?.take(partOf(['b'], [], true));
-    const plain = { names: null, isShard: false, isLocked: false };
+    const plain = { rank: null, name: null, names: null, isShard: false, isLocked: false };
     expect(rows).toEqual([
-      { viewId: 1, head: [{ ...plain, slug: 'a', isLocked: true }], tail: [{ ...plain, slug: 'z', isShard: true }], isWhole: false },
-      { viewId: 1, head: [{ ...plain, slug: 'b' }], tail: [], isWhole: true },
+      {
+        viewId: 1,
+        head: [{ ...plain, slug: 'a', cardId: 'id-a', isLocked: true }],
+        tail: [{ ...plain, slug: 'z', cardId: 'id-z', isShard: true }],
+        isWhole: false,
+      },
+      { viewId: 1, head: [{ ...plain, slug: 'b', cardId: 'id-b' }], tail: [], isWhole: true },
     ]);
   });
 
@@ -239,10 +244,15 @@ describe('starting', () => {
     const { view, crawls, rows } = rig();
     view.watch(listOperation(gridVariables()));
     view.start('site');
-    const titled: Row = { node: { modifier: 0, card: { id: 'x', slug: 'x-x', titles: [{ content: 'Victor' }, { content: 'Виктор' }, null, {}] } } };
+    const titled: Row = {
+      node: { modifier: 0, card: { id: 'x', slug: 'x-x', titles: [{ lang: 'EN', content: 'Victor' }, { lang: 'RU', content: 'Виктор' }, null, {}] } },
+    };
     crawls[0]?.finish({ ...listOf([]), head: [titled, rowOf('plain')] });
     await settle();
-    expect(rows[0]?.head.map(({ names }) => names)).toEqual(['Victor Виктор', null]);
+    expect(rows[0]?.head.map(({ name, names }) => [name, names])).toEqual([
+      ['Виктор', 'Victor Виктор'],
+      [null, null],
+    ]);
   });
 
   it('forgets a crawl that was left for another one', async () => {

@@ -1,0 +1,68 @@
+.senkutools-suggestions {
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 4px);
+  right: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  max-height: min(320px, 50dvh);
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--border-tertiary);
+  border-radius: var(--border-radius-lg);
+  background: var(--bg-surface);
+  box-shadow: 0 0 20px color-mix(in srgb, var(--senkuro-shade) 35%, transparent);
+}
+
+.senkutools-suggestions[hidden] {
+  display: none;
+}
+
+.senkutools-suggestions__option {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  align-items: baseline;
+  min-height: var(--height-md);
+  padding: 8px 12px;
+  border: 0;
+  border-radius: var(--border-radius-sm);
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 1.4rem;
+  text-align: start;
+  cursor: pointer;
+}
+
+.senkutools-suggestions__option[aria-selected='true'] {
+  background: var(--bg-secondary);
+}
+
+@media (hover: hover) {
+  .senkutools-suggestions__option:hover {
+    background: var(--bg-secondary);
+  }
+}
+
+.senkutools-suggestions__name {
+  flex: 0 1 auto;
+}
+
+.senkutools-suggestions__note {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: 1.2rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.senkutools-suggestions__message {
+  margin: 0;
+  padding: 8px 12px;
+  color: var(--text-secondary);
+  font-size: 1.4rem;
+}

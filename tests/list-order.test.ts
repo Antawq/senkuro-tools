@@ -5,7 +5,7 @@ import type { RowFacts } from '../utils/shared/list-signal';
 
 const prices: Record<string, number> = { cheap: 1.5, mid: 20, dear: 300, twin: 20, free: 0 };
 
-const factsOf = (slug: string | null): RowFacts => ({ slug, names: null, isShard: false, isLocked: false });
+const factsOf = (slug: string | null): RowFacts => ({ slug, cardId: null, rank: null, name: null, names: null, isShard: false, isLocked: false });
 
 const priceOf = ({ slug }: RowFacts): number | null => prices[slug ?? ''] ?? null;
 

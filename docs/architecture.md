@@ -58,6 +58,8 @@ sequenceDiagram
   Note over C,S: a filter is answered while the list is still being read, the price order waits for the whole list
 ```
 
+The search field takes several names with signs: `+` adds, `-` leaves out, and a word with a colon says what is meant: `персонаж:` a character in every rank, `карта:` a name with a rank, `пак:` the cards of a pack, `тайтл:` the cards of a title. A comma goes on in the same way, a semicolon or another sign starts anew: `+ пак: Сладость или гадость, Нечистая сила; Мэттью, - Флинс (Genshin Impact)`. What it suggests comes from the list itself, and after a minus only from what is still shown. The packs come from the site API in one request, when the field is entered.
+
 The list is read once and kept: the next search, another price range, the other direction or the other sort cost no request. Every filter is a value on the toolbar, and one function decides whether a row passes them all.
 
 ## Selected cards

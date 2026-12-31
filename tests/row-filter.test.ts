@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createRowFilter, priceOf } from '../utils/lists/row-filter';
-import { searchKeyOf } from '../utils/lists/search-terms';
+import { searchKeyOf } from '../utils/shared/search-terms';
 import { NO_FILTERS } from '../utils/lists/toolbar-filters';
 import type { ListFilters } from '../utils/shared/list-filters';
 import type { RowFacts } from '../utils/shared/list-signal';
@@ -14,9 +14,19 @@ const CARDS = {
 };
 const database = databaseOf(CARDS);
 
-const source = { database, names: namesOf(CARDS), commission: false };
+const PACK = { title: 'Сладость или гадость', text: 'trick or treat сладость или гадость', cardIds: new Set(['id-uzumaki-naruto-f', 'id-uchiha-sasuke-s']) };
+const source = { database, names: namesOf(CARDS), packs: null, commission: false };
 
-const fact = (slug: string | null, extra: Partial<RowFacts> = {}): RowFacts => ({ slug, names: null, isShard: false, isLocked: false, ...extra });
+const fact = (slug: string | null, extra: Partial<RowFacts> = {}): RowFacts => ({
+  slug,
+  cardId: slug && `id-${slug}`,
+  rank: slug?.split('-').at(-1)?.toUpperCase() ?? null,
+  name: null,
+  names: null,
+  isShard: false,
+  isLocked: false,
+  ...extra,
+});
 
 const naruto = fact('uzumaki-naruto-f', { isLocked: true });
 const sasuke = fact('uchiha-sasuke-s');
@@ -50,6 +60,38 @@ describe('the filter of a card list', () => {
     expect(search('узумаки + луффи')).toEqual([naruto, luffy]);
     expect(search('наруто - узумаки')).toEqual([sasuke, shard]);
     expect(search('- наруто')).toEqual([luffy, stranger, nameless]);
+  });
+
+  it('knows the cards of a pack, whatever its other words, and leaves a card out of it', () => {
+    const inPacks = {
+      ...source,
+      packs: [PACK, { title: 'Магические земли', text: 'магические земли magical lands', cardIds: new Set(['id-monkey-d-luffy-x']) }],
+    };
+    const shown = (query: string) => ROWS.filter(createRowFilter({ ...NO_FILTERS, search: searchKeyOf(query) }, inPacks));
+    expect(shown('+ пак: Сладость или гадость')).toEqual([naruto, sasuke, shard]);
+    expect(shown('+ пак: Сладость или гадость, - Учиха Саске (Наруто)')).toEqual([naruto]);
+    expect(shown('пак: trick')).toEqual([naruto, sasuke, shard]);
+    expect(shown('пак: сладость + луффи')).toEqual([naruto, sasuke, shard, luffy]);
+    expect(shown('- пак: сладость')).toEqual([luffy, stranger, nameless]);
+    expect(shown('пак: такого нет')).toEqual([]);
+  });
+
+  it('looks for a character by the name only, for a title by the title only, and for a card by its rank too', () => {
+    expect(search('персонаж: наруто')).toEqual([naruto]);
+    expect(search('тайтл: наруто')).toEqual([naruto, sasuke, shard]);
+    expect(search('тайтл: луффи')).toEqual([]);
+    expect(search('персонаж: учиха саске (наруто)')).toEqual([sasuke, shard]);
+    expect(search('персонаж: учиха саске (ван-пис)')).toEqual([]);
+    expect(search('карта: саске S')).toEqual([sasuke, shard]);
+    expect(search('карта: саске F')).toEqual([]);
+    expect(search('карта: саске')).toEqual([sasuke, shard]);
+    expect(search('тайтл: наруто - карта: узумаки наруто F (Наруто)')).toEqual([sasuke, shard]);
+    expect(search('персонаж: edward')).toEqual([stranger]);
+  });
+
+  it('leaves a card out only when all words of the name are there', () => {
+    expect(search('наруто - учиха наруто')).toEqual([naruto]);
+    expect(search('наруто - учиха луффи')).toEqual([naruto, sasuke, shard]);
   });
 
   it('keeps the prices in the range and leaves the cards without a price out', () => {

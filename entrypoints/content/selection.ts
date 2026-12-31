@@ -64,8 +64,8 @@ export function installSelection({ ctx, isTouch, nextFrame, schedule }: PageHost
     {
       name: 'card poster',
       place: USER_CARD_FILTERS,
-      sync: ({ database, names, settings }) => {
-        inputs = { database, names, settings };
+      sync: ({ database, names, packs, settings }) => {
+        inputs = { database, names, packs, settings };
         syncPosterButton(document, posterHost);
       },
     },

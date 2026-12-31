@@ -3,6 +3,7 @@ import { createListController } from '@/utils/lists/list-controller';
 import { memoryPlaceOf } from '@/utils/lists/list-places';
 import { createMemoryCapture } from '@/utils/lists/memory-capture';
 import { createMemoryRestore } from '@/utils/lists/memory-restore';
+import { suggestTerms } from '@/utils/lists/search-suggestions';
 import { isAppMounted } from '@/utils/shared/app-mounted';
 import { createFilterMemory, type FilterMemory, type PlaceMemory } from '@/utils/shared/filter-memory';
 import { createFrameWait } from '@/utils/shared/frame-wait';
@@ -11,6 +12,7 @@ import type { ListScope } from '@/utils/shared/list-scope';
 import { listOrderSignal, listRowsSignal, listStateSignal, listViewSignal, type RowFacts } from '@/utils/shared/list-signal';
 import type { PageFeature } from '@/utils/shared/page-loop';
 import { isGuardReady, requestInventoryRefresh } from '@/utils/shared/refresh-signal';
+import type { SuggestTerms } from '@/utils/shared/search-field';
 import { selectionKeyOf } from '@/utils/shared/selection-signal';
 import { LIST_TOOLBARS, TRADE_WINDOW } from '@/utils/shared/site-places';
 import { closeToolbarPanels } from '@/utils/shared/toolbar-panel';
@@ -75,11 +77,19 @@ export function installCardLists(host: PageHost): CardLists {
   });
   const controllers = Object.values(controllerByScope);
   const changeList: ChangeList = (toolbar, change) => {
-    if (change.isSearchEntered || change.search) host.requestNames();
+    if (change.isSearchEntered || change.search) {
+      host.requestNames();
+      host.requestPacks();
+    }
     controllers.forEach((controller) => controller.change(toolbar, change));
+  };
+  const suggest: SuggestTerms = (toolbar, typed) => {
+    const read = controllers.map((controller) => controller.readRows(toolbar)).find((candidate) => candidate !== null);
+    return suggestTerms(typed, { ...(read ?? { rows: [], isWhole: false }), ...host.readBooks() });
   };
   const windowFilters = createModalFilters({
     changeList,
+    suggest,
     onChoose: (toolbar, { lock, shards }) => remember(toolbar, { ...(lock && { lock }), ...(shards && { shardView: shards }) }),
   });
   const memoryRestore = createMemoryRestore(document, memory, {
@@ -105,11 +115,12 @@ export function installCardLists(host: PageHost): CardLists {
   const features: PageFeature[] = [
     { name: 'filter memory', place: LIST_TOOLBARS, sync: memoryRestore.sync },
     { name: 'window filters', place: TRADE_WINDOW, sync: windowFilters.sync },
-    { name: 'inventory search', place: LIST_TOOLBARS, sync: () => syncInventorySearch(document, changeList) },
+    { name: 'inventory search', place: LIST_TOOLBARS, sync: () => syncInventorySearch(document, { changeList, suggest }) },
     {
       name: 'card lists',
       place: LIST_TOOLBARS,
-      sync: ({ database, names, settings: { commission } }) => controllers.forEach((controller) => controller.sync({ database, names, commission })),
+      sync: ({ database, names, packs, settings: { commission } }) =>
+        controllers.forEach((controller) => controller.sync({ database, names, packs, commission })),
     },
     { name: 'window refresh', place: TRADE_WINDOW, sync: () => syncModalRefreshButtons(windowRefresh) },
   ];

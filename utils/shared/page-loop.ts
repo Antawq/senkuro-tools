@@ -1,10 +1,12 @@
 import { addedCards, CARD_LINK } from './cards';
+import type { PackBook } from './card-packs';
 import type { Database, NameBook } from './card-tables';
 import type { Settings } from './settings';
 
 export interface PageInputs {
   database: Database;
   names: NameBook | null;
+  packs: PackBook | null;
   settings: Settings;
 }
 

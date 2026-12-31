@@ -9,7 +9,7 @@ import { databaseOf } from './helpers/database';
 import { createSelectionHost } from './helpers/selection-host';
 
 const database = databaseOf({ 'alpha-f': { price: 1, name: 'Альфа', rank: 'F' }, 'beta-f': { price: 2.5, name: 'Бета', rank: 'F' } });
-const inputs = { database, names: null, settings: { ...DEFAULT_SETTINGS, commission: false } };
+const inputs = { database, names: null, packs: null, settings: { ...DEFAULT_SETTINGS, commission: false } };
 
 const DESKTOP_WIDTH_PX = 1280;
 const PHONE_WIDTH_PX = 390;

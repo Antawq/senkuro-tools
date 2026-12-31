@@ -40,7 +40,7 @@ const openPage = (path: string, html = CARDS_BODY_HTML) => {
 };
 
 const changeList = vi.fn<(toolbar: Element, change: ListChange) => void>();
-const sync = () => syncInventorySearch(document, changeList);
+const sync = () => syncInventorySearch(document, { changeList: changeList, suggest: () => null });
 const control = () => document.querySelector<HTMLElement>(`.${SEARCH_CLASS}`);
 const input = () => document.querySelector<HTMLInputElement>(`.${SEARCH_CLASS}__input`) as HTMLInputElement;
 const clear = () => document.querySelector<HTMLButtonElement>(`.${SEARCH_CLASS}__clear`) as HTMLButtonElement;

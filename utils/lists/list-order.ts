@@ -3,6 +3,7 @@ import type { ListOrder, RowFacts, ViewSort } from '../shared/list-signal';
 export interface RowShelf {
   head: RowFacts[];
   tail: RowFacts[];
+  rows?: readonly RowFacts[];
 }
 
 export type ListOrders = Pick<ListOrder, 'descending' | 'ascending'>;

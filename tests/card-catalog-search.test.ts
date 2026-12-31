@@ -36,7 +36,7 @@ const type = (text: string) => {
   return input;
 };
 
-const options = () => [...document.querySelectorAll<HTMLButtonElement>(`.${CARD_SEARCH_CLASS}__option`)];
+const options = () => [...document.querySelectorAll<HTMLButtonElement>('.senkutools-suggestions:not([hidden]) .senkutools-suggestions__option')];
 
 afterEach(() => {
   document.body.innerHTML = '';
@@ -56,11 +56,11 @@ describe('suggestCharacters', () => {
   it('finds a character by its Russian name, by the Latin words of its slug and with ё typed as е', () => {
     expect(suggestCharacters(names, 'уинри').map((suggestion) => suggestion.name)).toEqual(['Уинри Рокбелл']);
     expect(suggestCharacters(names, 'winry').map((suggestion) => suggestion.name)).toEqual(['Уинри Рокбелл']);
-    expect(suggestCharacters(names, 'елка')).toEqual([{ slug: 'ych-ёлка-s', name: 'Ёлка', title: 'Зимняя сказка' }]);
+    expect(suggestCharacters(names, 'елка')).toEqual([{ slug: 'ych-ёлка-s', name: 'Ёлка', note: 'Зимняя сказка' }]);
   });
 
   it('lists a character once whatever its number of ranks, matches the title too and ignores cards without a name', () => {
-    expect(suggestCharacters(names, 'алхимик')).toEqual([{ slug: 'hnr-winry-rockbell-s', name: 'Уинри Рокбелл', title: 'Стальной алхимик' }]);
+    expect(suggestCharacters(names, 'алхимик')).toEqual([{ slug: 'hnr-winry-rockbell-s', name: 'Уинри Рокбелл', note: 'Стальной алхимик' }]);
     expect(suggestCharacters(names, 'no name')).toEqual([]);
     expect(suggestCharacters(names, '  ')).toEqual([]);
   });
@@ -98,7 +98,7 @@ describe('syncCardCatalogSearch', () => {
     expect(host.requestNames).toHaveBeenCalledTimes(1);
     type('саске');
     expect(options()).toEqual([]);
-    expect(document.querySelector(`.${CARD_SEARCH_CLASS}__note`)).toBeNull();
+    expect(document.querySelector('.senkutools-suggestions__message')).toBeNull();
     syncCardCatalogSearch(document, names, host);
     expect(options().map((option) => option.textContent)).toEqual(['Саске УчихаНаруто']);
   });
@@ -117,10 +117,10 @@ describe('syncCardCatalogSearch', () => {
     openCatalog();
     syncCardCatalogSearch(document, names, hostOf(new Error('network')));
     type('несуществующий');
-    expect(document.querySelector(`.${CARD_SEARCH_CLASS}__note`)?.textContent).toBe(CARD_SEARCH_TEXT.nothing);
+    expect(document.querySelector('.senkutools-suggestions__message')?.textContent).toBe(CARD_SEARCH_TEXT.nothing);
     type('ёлка');
     options()[0]?.click();
     await settle();
-    expect(document.querySelector(`.${CARD_SEARCH_CLASS}__note`)?.textContent).toBe(CARD_SEARCH_TEXT.failed);
+    expect(document.querySelector('.senkutools-suggestions__message')?.textContent).toBe(CARD_SEARCH_TEXT.failed);
   });
 });

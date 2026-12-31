@@ -1,7 +1,7 @@
 import { writeAttribute } from '../shared/dom';
 import type { ListChange, ListFilters, LockView, ShardView } from '../shared/list-filters';
 import { rangeKeyOf, readRangeKey } from './price-range';
-import { searchKeyOf } from './search-terms';
+import { searchKeyOf } from '../shared/search-terms';
 
 const RANGE_ATTRIBUTE = 'data-senkutools-price-range';
 const SEARCH_ATTRIBUTE = 'data-senkutools-search';

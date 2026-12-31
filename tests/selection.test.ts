@@ -12,7 +12,7 @@ const database = databaseOf({
   'alpha-f': { price: 1, name: 'Альфа', rank: 'F' },
   'beta-f': { price: 2.5, name: 'Бета', rank: 'F' },
 });
-const inputs = { database, names: null, settings: { ...DEFAULT_SETTINGS, commission: false } };
+const inputs = { database, names: null, packs: null, settings: { ...DEFAULT_SETTINGS, commission: false } };
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 

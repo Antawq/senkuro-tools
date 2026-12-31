@@ -75,10 +75,16 @@ describe('the state', () => {
 });
 
 describe('the rows', () => {
-  const fact = { slug: 'a-a', names: 'Имя Name', isShard: false, isLocked: true };
+  const fact = { slug: 'a-a', cardId: 'Q0FSRDox', rank: 'S', name: 'Имя', names: 'Имя Name', isShard: false, isLocked: true };
 
   it('carry the list and the view they belong to and what is known of each card, from both ends of the list', () => {
-    const rows: ScopedRows = { scope: 'picker', viewId: 4, head: [fact], tail: [{ slug: null, names: null, isShard: true, isLocked: false }], isWhole: false };
+    const rows: ScopedRows = {
+      scope: 'picker',
+      viewId: 4,
+      head: [fact],
+      tail: [{ slug: null, cardId: null, rank: null, name: null, names: null, isShard: true, isLocked: false }],
+      isWhole: false,
+    };
     expect(listRowsSignal.read(event(listRowsSignal.encode(rows)))).toEqual(rows);
   });
 

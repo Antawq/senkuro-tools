@@ -54,7 +54,7 @@ const grid = () => document.querySelector<HTMLElement>('.user-cards-grid');
 const filters = () => document.querySelector<HTMLElement>('.user-card__filters');
 const label = () => document.querySelector('#sort-trigger span')?.textContent;
 const own = () => document.querySelector<HTMLInputElement>('[data-senkutools-sort-item] input');
-const source = { database, names: null, commission: false };
+const source = { database, names: null, packs: null, commission: false };
 const checkedItems = (): string[] =>
   [...document.querySelectorAll<HTMLInputElement>('#cards-browse-order input')]
     .filter((input) => input.checked)
@@ -66,7 +66,15 @@ const press = (sort: ListController, element: Element | null): void => {
   document.removeEventListener('click', sort.handleClick, true);
 };
 
-const factsOf = (slug: string | null, names: string | null = null): RowFacts => ({ slug, names, isShard: false, isLocked: false });
+const factsOf = (slug: string | null, names: string | null = null): RowFacts => ({
+  slug,
+  cardId: slug && `id-${slug}`,
+  rank: null,
+  name: null,
+  names,
+  isShard: false,
+  isLocked: false,
+});
 
 interface Part {
   head?: RowFacts[];
@@ -398,6 +406,7 @@ describe('the view while the list is loading', () => {
     sort.sync({
       database: databaseOf({ ...CARDS, bad: { price: Number.NaN, name: 'x', rank: 'F' }, worse: { price: null as unknown as number, name: 'y', rank: 'F' } }),
       names: null,
+      packs: null,
       commission: false,
     });
     rows(1, ['bad', 'cheap', 'worse', 'dear']);
@@ -432,11 +441,11 @@ describe('the view once the list is sorted', () => {
       dear: { price: 100.006, name: 'B', rank: 'F' },
       cheap: { price: 1, name: 'C', rank: 'F' },
     });
-    sort.sync({ database: prices, names: null, commission: true });
+    sort.sync({ database: prices, names: null, packs: null, commission: true });
     expect(orders).toHaveLength(2);
     expect(orders[1]).toMatchObject({ viewId: 1, revision: 2, descending: [0, 1, 2] });
     expect(continued).toEqual([false, false]);
-    sort.sync({ database: prices, names: null, commission: true });
+    sort.sync({ database: prices, names: null, packs: null, commission: true });
     expect(orders).toHaveLength(2);
   });
 
@@ -456,8 +465,8 @@ describe('the view once the list is sorted', () => {
   it('sends no order for the rows of the list it left, even when the prices change while the new list loads', () => {
     const { sort, state, orders } = ready();
     state('loading', 0, null);
-    sort.sync({ database: databaseOf({ ...CARDS, mid: { price: 999, name: 'Mid', rank: 'D' } }), names: null, commission: false });
-    sort.sync({ database, names: null, commission: true });
+    sort.sync({ database: databaseOf({ ...CARDS, mid: { price: 999, name: 'Mid', rank: 'D' } }), names: null, packs: null, commission: false });
+    sort.sync({ database, names: null, packs: null, commission: true });
     expect(orders).toHaveLength(1);
   });
 
@@ -512,11 +521,11 @@ describe('the view that cannot run', () => {
     const { sort, state } = setup();
     enablePriceMode();
     const prices = databaseOf({ a: { price: 100.004, name: 'A', rank: 'F' }, b: { price: 100.006, name: 'B', rank: 'F' } });
-    sort.sync({ database: prices, names: null, commission: false });
+    sort.sync({ database: prices, names: null, packs: null, commission: false });
     state('failed');
-    sort.sync({ database: prices, names: null, commission: false });
+    sort.sync({ database: prices, names: null, packs: null, commission: false });
     expect(slugsByPlace()).toEqual(['b', 'a']);
-    sort.sync({ database: prices, names: null, commission: true });
+    sort.sync({ database: prices, names: null, packs: null, commission: true });
     expect(slugsByPlace()).toEqual(['a', 'b']);
   });
 
@@ -880,7 +889,7 @@ describe('a price range', () => {
     state('loading');
     rows(1, ['mid', 'dear']);
     expect(orders.at(-1)).toMatchObject({ descending: [] });
-    sort.sync({ database, names: null, commission: true });
+    sort.sync({ database, names: null, packs: null, commission: true });
     expect(orders.at(-1)).toMatchObject({ revision: 2, descending: [0] });
   });
 
@@ -1019,7 +1028,7 @@ describe('a character search', () => {
     'ych-elka-s': { price: 9, name: 'Ёлка', rank: 'S', manga: 'Зимняя сказка' },
     'nar-sasuke-a': { price: 5, name: 'Саске Учиха', rank: 'A', manga: 'Наруто' },
   };
-  const peopleSource = { database: databaseOf(people), names: namesOf(people), commission: false };
+  const peopleSource = { database: databaseOf(people), names: namesOf(people), packs: null, commission: false };
   const slugs = ['wh-felicity-f', 'ych-elka-s', 'nar-sasuke-a', 'new-card-x'];
   const names = ['Felicity Фелисити', 'Elka Ёлка', 'Sasuke Uchiha サスケ', 'Victor Grayan Виктор Грейон'];
   const searchOf = (toolbar: Element | null) => toolbar?.getAttribute('data-senkutools-search') ?? null;
@@ -1061,6 +1070,32 @@ describe('a character search', () => {
     ['words that are nowhere', 'фелисити наруто', []],
   ])('finds a card by %s', (_way, query, expected) => {
     expect(found(query)).toEqual(expected);
+  });
+
+  it('waits for the packs a search names instead of finding nothing, and answers when they are there', () => {
+    render();
+    const { sort, orders, rows } = setup();
+    sort.sync(peopleSource);
+    sort.change(filters() as Element, { search: 'пак: сладость' });
+    sort.sync(peopleSource);
+    rows(1, slugs);
+    expect(orders).toEqual([]);
+    const packs = [{ title: 'Сладость или гадость', text: 'сладость или гадость', cardIds: new Set(['id-ych-elka-s']) }];
+    sort.sync({ ...peopleSource, packs });
+    expect(orders.at(-1)?.descending).toEqual([1]);
+    sort.sync({ ...peopleSource, packs: [] });
+    expect(orders.at(-1)?.descending).toEqual([]);
+  });
+
+  it('hands out the rows of its own list only, the same while no part arrives', () => {
+    const { sort, rows } = searching('ск');
+    expect(sort.readRows(filters() as Element)).toBeNull();
+    rows(1, slugs, 'grid', names);
+    const read = sort.readRows(filters() as Element);
+    expect(read?.rows.map(({ slug }) => slug)).toEqual(slugs);
+    expect(read?.isWhole).toBe(true);
+    expect(sort.readRows(filters() as Element)?.rows).toBe(read?.rows);
+    expect(sort.readRows(document.body)).toBeNull();
   });
 
   it('says which cards were found once the whole list is there, and nothing before', () => {

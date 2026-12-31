@@ -60,7 +60,7 @@ export const UNKNOWN_LEGEND = `${UNKNOWN_MARK} - нет цены в базе (п
 export const F_UNIT = 'F';
 
 const FORGE_LADDER = [F_UNIT, 'D', 'C', 'B', 'A', 'S'];
-const RANK_ORDER = [X_RANK, R_RANK, ...[...FORGE_LADDER].reverse()];
+export const RANK_ORDER = [X_RANK, R_RANK, ...[...FORGE_LADDER].reverse()];
 const NO_RANK = '';
 
 export const CRAFT_PER_RANK = 3;

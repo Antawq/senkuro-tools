@@ -45,6 +45,7 @@ const draw = (initial: Partial<ModalSearchView> = {}) => {
     retry,
     enter: vi.fn(),
     leave: vi.fn(),
+    suggest: () => null,
   };
   syncSearchControl(toolbar(), view, host);
   return { queries, toggles, retry, view: () => view };
@@ -99,7 +100,7 @@ describe('the search control', () => {
     draw({ query: '', isOpen: true });
     expect(input()?.placeholder).toBe('Имя персонажа...');
     input()?.focus();
-    expect(input()?.placeholder).toBe('Мэттью + Кагуя - Акаги');
+    expect(input()?.placeholder).toBe('+ Мэттью, + Кагуя, - Акаги');
     input()?.blur();
     expect(input()?.placeholder).toBe('Имя персонажа...');
     expect(input()?.spellcheck).toBe(false);
@@ -195,7 +196,7 @@ describe('the search control', () => {
     draw({ query: 'ведьм', isOpen: true });
     const observer = new MutationObserver(() => undefined);
     observer.observe(document.body, { childList: true, subtree: true, characterData: true });
-    const host: ModalSearchHost = { change: vi.fn(), toggle: vi.fn(), retry: vi.fn(), enter: vi.fn(), leave: vi.fn() };
+    const host: ModalSearchHost = { change: vi.fn(), toggle: vi.fn(), retry: vi.fn(), enter: vi.fn(), leave: vi.fn(), suggest: () => null };
     syncSearchControl(toolbar(), { query: 'ведьм', isOpen: true, hasFailed: false }, host);
     syncSearchControl(toolbar(), { query: 'ведьм', isOpen: true, hasFailed: false }, host);
     expect(document.querySelectorAll('.senkutools-modal-search')).toHaveLength(1);

@@ -5,6 +5,7 @@ import { childWithClass, element } from '../shared/dom';
 import { execute } from '../shared/graphql';
 import { SEARCH_CLASS } from '../shared/modal-filter-nodes';
 import { CATALOG } from '../shared/site-places';
+import { createSuggestionList, type Suggestion } from '../shared/suggestion-list';
 import { closeIcon, searchIcon } from '../shared/svg';
 import { characterFilterSignal } from './character-filter';
 
@@ -19,18 +20,12 @@ export const CARD_SEARCH_TEXT = {
 
 const CARDS_CATALOG_PATH = /^\/browse\/cards(\/|$)/;
 const CATALOG_NAV_CLASS = 'catalog-cnt__nav';
-const LIST_CLASS = `${CARD_SEARCH_CLASS}__list`;
-const OPTION_CLASS = `${CARD_SEARCH_CLASS}__option`;
-const OPTION_TITLE_CLASS = `${CARD_SEARCH_CLASS}__title`;
-const NOTE_CLASS = `${CARD_SEARCH_CLASS}__note`;
 const SUGGESTION_LIMIT = 8;
 const ICON_SIZE_PX = 16;
 const CARD_CHARACTER = 'query CardCharacter($slug: String!) { card(slug: $slug) { character { id } } }';
 
-export interface CharacterSuggestion {
+export interface CharacterSuggestion extends Suggestion {
   slug: string;
-  name: string;
-  title: string;
 }
 
 interface CatalogSearch {
@@ -62,11 +57,11 @@ function indexOf(names: NameBook): IndexedCard[] {
     for (const [slug, entry] of names) {
       const name = entry.name.trim();
       if (!name) continue;
-      const title = entry.manga.trim();
-      const key = `${name}\n${title}`;
+      const note = entry.manga.trim();
+      const key = `${name}\n${note}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      index.push({ slug, name, title, text: normalizeText(`${name} ${title} ${slug.replaceAll('-', ' ')}`) });
+      index.push({ slug, name, note, text: normalizeText(`${name} ${note} ${slug.replaceAll('-', ' ')}`) });
     }
     indexes.set(names, index);
   }
@@ -79,7 +74,7 @@ export function suggestCharacters(names: NameBook, query: string): CharacterSugg
   const suggestions: CharacterSuggestion[] = [];
   for (const card of indexOf(names)) {
     if (!words.every((word) => card.text.includes(word))) continue;
-    suggestions.push({ slug: card.slug, name: card.name, title: card.title });
+    suggestions.push({ slug: card.slug, name: card.name, note: card.note });
     if (suggestions.length === SUGGESTION_LIMIT) break;
   }
   return suggestions;
@@ -97,16 +92,6 @@ export const createCardSearchHost = (pageDocument: Document, requestNames: () =>
   applyCharacter: (characterId) =>
     void pageDocument.dispatchEvent(new CustomEvent(characterFilterSignal.name, { detail: characterFilterSignal.encode({ characterId }) })),
 });
-
-function createOption(suggestion: CharacterSuggestion, pick: (suggestion: CharacterSuggestion) => void): HTMLButtonElement {
-  const option = element('button', OPTION_CLASS, suggestion.name);
-  option.type = 'button';
-  option.setAttribute('role', 'option');
-  if (suggestion.title) option.append(element('span', OPTION_TITLE_CLASS, suggestion.title));
-  option.addEventListener('pointerdown', (event) => event.preventDefault());
-  option.addEventListener('click', () => pick(suggestion));
-  return option;
-}
 
 function createSearch(host: CardSearchHost): CatalogSearch {
   const root = element('div', `${SEARCH_CLASS} ${SEARCH_CLASS}--open ${CARD_SEARCH_CLASS}`);
@@ -126,34 +111,24 @@ function createSearch(host: CardSearchHost): CatalogSearch {
   clear.setAttribute('aria-label', CARD_SEARCH_TEXT.clear);
   clear.hidden = true;
   clear.append(closeIcon(ICON_SIZE_PX));
-  const list = element('div', LIST_CLASS);
-  list.setAttribute('role', 'listbox');
-  list.hidden = true;
   let suggestions: CharacterSuggestion[] = [];
   let names: NameBook | null = null;
 
-  const showNote = (text: string): void => {
-    list.replaceChildren(element('p', NOTE_CLASS, text));
-    list.hidden = false;
-  };
   const pick = (suggestion: CharacterSuggestion): void => {
     input.value = suggestion.name;
-    list.hidden = true;
+    list.close();
     host.findCharacterId(suggestion.slug).then(
-      (characterId) => (characterId ? host.applyCharacter(characterId) : showNote(CARD_SEARCH_TEXT.failed)),
-      () => showNote(CARD_SEARCH_TEXT.failed)
+      (characterId) => (characterId ? host.applyCharacter(characterId) : list.showNote(CARD_SEARCH_TEXT.failed)),
+      () => list.showNote(CARD_SEARCH_TEXT.failed)
     );
   };
+  const list = createSuggestionList<CharacterSuggestion>(input, pick);
   const refresh = (): void => {
     clear.hidden = input.value === '';
     suggestions = names ? suggestCharacters(names, input.value) : [];
-    if (!names || input.value.trim() === '') {
-      list.hidden = true;
-      return;
-    }
-    if (suggestions.length === 0) return showNote(CARD_SEARCH_TEXT.nothing);
-    list.replaceChildren(...suggestions.map((suggestion) => createOption(suggestion, pick)));
-    list.hidden = false;
+    if (!names || input.value.trim() === '') return list.close();
+    if (suggestions.length === 0) return list.showNote(CARD_SEARCH_TEXT.nothing);
+    list.show(suggestions);
   };
   const reset = (): void => {
     input.value = '';
@@ -167,10 +142,10 @@ function createSearch(host: CardSearchHost): CatalogSearch {
     refresh();
   });
   input.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' && suggestions[0]) {
-      event.preventDefault();
-      pick(suggestions[0]);
-    }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') list.step(event.key === 'ArrowDown' ? 1 : -1);
+    else if (event.key !== 'Enter' || !suggestions[0]) return;
+    else if (!list.pickActive()) pick(suggestions[0]);
+    event.preventDefault();
   });
   clear.addEventListener('click', reset);
   root.addEventListener('keydown', (event) => {
@@ -180,10 +155,11 @@ function createSearch(host: CardSearchHost): CatalogSearch {
     reset();
   });
   root.addEventListener('focusout', (event) => {
-    if (!(event.relatedTarget instanceof Node && root.contains(event.relatedTarget))) list.hidden = true;
+    if (!(event.relatedTarget instanceof Node && root.contains(event.relatedTarget))) list.close();
   });
   box.append(icon, input, clear);
-  root.append(box, list);
+  box.append(list.root);
+  root.append(box);
   return {
     root,
     learnNames: (book) => {

@@ -1,7 +1,7 @@
 import { element } from '../shared/dom';
 import { canFilterLists, type ChangeList } from '../shared/list-filters';
 import { SEARCH_CLASS } from '../shared/modal-filter-nodes';
-import { createSearchField, showSearchField, type SearchField, type SearchFieldHost } from '../shared/search-field';
+import { createSearchField, showSearchField, type SearchField, type SearchFieldHost, type SuggestTerms } from '../shared/search-field';
 import { DECK_RESULTS, DECK_TOOLBAR, USER_CARD_FILTERS } from '../shared/site-places';
 import { searchIcon } from '../shared/svg';
 import { createToolbarControls } from '../shared/toolbar-controls';
@@ -71,12 +71,17 @@ function removeControl(state: SearchState): void {
   Object.assign(state, createState());
 }
 
+export interface InventorySearchHost {
+  changeList: ChangeList;
+  suggest: SuggestTerms;
+}
+
 function show(state: SearchState, field: SearchField, toolbar: Element, changeList: ChangeList): void {
   showSearchField(field, state);
   changeList(toolbar, { search: state.hasFailed ? null : state.query });
 }
 
-function syncPlace(place: SearchPlace, state: SearchState, pageDocument: Document, changeList: ChangeList): void {
+function syncPlace(place: SearchPlace, state: SearchState, pageDocument: Document, { changeList, suggest }: InventorySearchHost): void {
   const key = place.keyOf(pageDocument);
   const toolbar = pageDocument.querySelector(place.toolbar);
   if (!key || !toolbar || !canFilterLists(pageDocument)) return removeControl(state);
@@ -92,6 +97,7 @@ function syncPlace(place: SearchPlace, state: SearchState, pageDocument: Documen
     retry: () => ask({}),
     enter: () => changeList(toolbar, { isSearchEntered: true }),
     leave: () => changeList(toolbar, { isSearchEntered: false }),
+    suggest: (typed) => suggest(toolbar, typed),
   };
   const control = controls.place(toolbar, () => createControl(host), place.laterControls);
   for (const duplicate of toolbar.querySelectorAll<HTMLElement>(`:scope > .${SEARCH_CLASS}`)) {
@@ -100,8 +106,8 @@ function syncPlace(place: SearchPlace, state: SearchState, pageDocument: Documen
   show(state, control.field, toolbar, changeList);
 }
 
-export function syncInventorySearch(pageDocument: Document, changeList: ChangeList): void {
-  for (const [place, state] of searchStates) syncPlace(place, state, pageDocument, changeList);
+export function syncInventorySearch(pageDocument: Document, host: InventorySearchHost): void {
+  for (const [place, state] of searchStates) syncPlace(place, state, pageDocument, host);
 }
 
 export function failInventorySearch(toolbar: Element): void {

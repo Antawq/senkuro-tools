@@ -3,7 +3,7 @@ import { getOperationName, makeOperation, type Operation, type OperationResult }
 import type { ListScope } from '../shared/list-scope';
 import type { ListOrder, ListRows, ListState, RowFacts, ViewSort } from '../shared/list-signal';
 import { isForgeSuccess, patchRowsAfterForge, patchRowsAfterLock, readForgeChange, readLockChange } from './inventory-patch';
-import { namesOf, slugOf, type ListPart, type Row } from './list-crawl';
+import { cardIdOf, namesOf, rankOf, shownNameOf, slugOf, type ListPart, type Row } from './list-crawl';
 import { listScopeOf, type Variables } from './list-families';
 import { createPrivateCursor, hasPrivateCursor, readCursor, realVariablesOf, variableNamesOf, viewKeyOf } from './view-cursor';
 
@@ -115,6 +115,9 @@ const wholeRows = ({ head, tail }: View): Row[] => [...head, ...[...tail].revers
 
 const factsOf = (row: Row): RowFacts => ({
   slug: slugOf(row),
+  cardId: cardIdOf(row),
+  rank: rankOf(row),
+  name: shownNameOf(row),
   names: namesOf(row),
   isShard: row.node.modifier === SHARD_MODIFIER,
   isLocked: row.node.locked === true,
